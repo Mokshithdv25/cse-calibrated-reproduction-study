@@ -1,0 +1,11 @@
+# Exact publication runtime. Python 3.10 or 3.11 is recommended.
+torch==2.5.1
+torchvision==0.20.1
+numpy==1.26.4
+scipy==1.13.1
+scikit-learn==1.5.2
+tqdm==4.66.5
+PyYAML==6.0.2
+pandas==2.2.3
+matplotlib==3.9.2
+pytest==8.3.3

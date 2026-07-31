@@ -31,6 +31,15 @@ secrets.local.env
 # Generated documents and archives
 *.aux
 *.bbl
+!papers/cse_replicability_study/main.bbl
 *.blg
 *.log.tmp
 *.zip
+
+# Publication-pipeline generated outputs
+publication_experiments/aggregated_results/
+publication_experiments/checkpoints/
+publication_experiments/figures/*/
+publication_experiments/raw_results/*/
+publication_experiments/tables/*/
+publication_experiments/evidence_bundle.zip

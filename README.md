@@ -4,10 +4,11 @@ Independent, evidence-backed audit of the public Contrastive Subnet Erasure
 (CSE) CIFAR-10 workflow, with a clearly separated calibrated diagnostic
 extension.
 
-> **Scientific status:** this repository supports a descriptive protocol audit.
-> It is not yet a causal study of CSE versus classifier-head recalibration, not
-> a reproduction of the paper's cross-dataset Table 1, and not yet a
-> conference-ready result package.
+> **Scientific status:** this repository contains an arXiv-ready independent
+> preprint package for a descriptive protocol audit and calibrated diagnostic
+> extension. It is not peer reviewed, not a causal study of CSE versus
+> classifier-head recalibration, and not a reproduction of the paper's
+> cross-dataset Table 1.
 
 ## Research question
 
@@ -58,6 +59,20 @@ byte-identical checkpoint identity cannot be established.
   pretrained weights, or checkpoints.
 - States the minimum matched causal experiment required before making a
   stronger CSE-specific claim.
+
+## Publication package
+
+- [Reviewed six-page preprint PDF](output/pdf/CSE_Replicability_Study_Preprint.pdf)
+- [LaTeX source and arXiv handoff](papers/cse_replicability_study/)
+- [Claim-to-evidence map](papers/cse_replicability_study/CLAIMS_AND_EVIDENCE.md)
+- [Publication and submission guide](papers/PUBLICATION_GUIDE.md)
+- [Tested factorial experiment pipeline](publication_experiments/)
+
+The manuscript reports only the completed README-protocol and calibrated
+diagnostic evidence. The factorial pipeline's completed small-data smoke grid
+validates execution integrity only; its values are excluded from manuscript
+inference. No arXiv upload, license selection, or account-bound attestation is
+represented by this repository.
 
 ## Reproduce the documented protocols
 
@@ -119,6 +134,9 @@ not be described as a CSE-only result.
 - [`patches/reproduce_cifar10_fix.diff`](patches/reproduce_cifar10_fix.diff)
   records the local change relative to upstream.
 - [`NOTICE`](NOTICE) records code attribution and the independent-study status.
+- [`provenance/PUBLICATION_PACKAGE.md`](provenance/PUBLICATION_PACKAGE.md)
+  records how the reviewed publication package was integrated and what remains
+  excluded.
 
 ## Limitations
 
@@ -129,6 +147,8 @@ not be described as a CSE-only result.
   was run.
 - CUDA checkpoint identity, exact CUDA package versions, driver information,
   and runtime duration were not preserved.
+- The CUDA default and calibrated jobs trained separate nominally identical
+  seed-0 baselines; matching reported metrics do not establish byte identity.
 - The public script evaluates within CIFAR-10; it does not implement the
   paper's CIFAR-10-to-ImageNet cross-dataset Table 1 protocol.
 - Near-zero accuracy from the original classifier head does not by itself prove

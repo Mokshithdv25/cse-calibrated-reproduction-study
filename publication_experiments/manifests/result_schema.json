@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CSE publication experiment result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "run",
+    "configuration",
+    "provenance",
+    "data_integrity",
+    "baseline",
+    "edit",
+    "recalibration",
+    "metrics",
+    "feature_probe",
+    "runtime"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"const": "completed"},
+    "run": {"type": "object"},
+    "configuration": {"type": "object"},
+    "provenance": {"type": "object"},
+    "data_integrity": {"type": "object"},
+    "baseline": {"type": "object"},
+    "edit": {"type": "object"},
+    "recalibration": {"type": "object"},
+    "metrics": {
+      "type": "object",
+      "required": [
+        "acc_f",
+        "acc_ft",
+        "acc_r",
+        "acc_rt",
+        "h_mean",
+        "overall_test_accuracy",
+        "per_class_test_accuracy",
+        "confusion_matrix",
+        "forget_precision",
+        "forget_recall",
+        "forget_predicted_probability",
+        "forget_logit_distribution",
+        "retain_macro_accuracy",
+        "mia"
+      ]
+    },
+    "feature_probe": {"type": ["object", "null"]},
+    "runtime": {"type": "object"}
+  }
+}

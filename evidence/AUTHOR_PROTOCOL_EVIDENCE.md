@@ -11,7 +11,7 @@ official repository README run from later diagnostic extensions.
 - README SHA-256: `e49234580a9eeee938c977719474f3f67c73a899a7582fd943c175d96ca2571e`
 - Only tracked local change: `scripts/reproduce_cifar10.py` (MPS fallback and
   `shuffle=True` for classifier-head finetuning). The exact patch is preserved
-  in `evidence/reproduce_cifar10_fix.diff`.
+  in `patches/reproduce_cifar10_fix.diff`.
 
 ## README command followed
 
@@ -26,8 +26,7 @@ TORCH_HOME=./torch_cache .venv/bin/python scripts/reproduce_cifar10.py \
 ```
 
 The completed post-fix output is preserved in
-`evidence/reproduce_cifar10_run2.log` (identical to the root
-`reproduce_cifar10_run2.log`, SHA-256
+`evidence/readme_protocol/reproduce_cifar10_run2.log`, SHA-256
 `354e96f56e7f21ad8b37bf074d7150f526d68b944944a0426dcf450b57a86288`).
 
 Result:
@@ -91,10 +90,11 @@ tensors, including a `10 x 512` classifier weight matrix).
 
 Files:
 
-- `evidence/diagnostic_strong_run.log`
-- `evidence/diagnostic_strong.json`
-- `evidence/diagnostic_strong_rerun.log`
-- `evidence/diagnostic_strong_rerun.json`
+- `evidence/readme_protocol/reproduce_cifar10_initial_unshuffled.log`
+- `evidence/diagnostic_extension/diagnostic_strong_run.log`
+- `evidence/diagnostic_extension/diagnostic_strong.json`
+- `evidence/diagnostic_extension/diagnostic_strong_rerun.log`
+- `evidence/diagnostic_extension/diagnostic_strong_rerun.json`
 - `scripts/diagnose_cifar10.py`
 
 With the repository default `tau_cov=0.85`, the diagnostic produced:
@@ -126,8 +126,8 @@ an explicitly modified diagnostic protocol:
 
 Files:
 
-- `evidence/diagnostic_fix1_fix2.log`
-- `evidence/diagnostic_fix1_fix2.json`
+- `evidence/diagnostic_extension/diagnostic_fix1_fix2.log`
+- `evidence/diagnostic_extension/diagnostic_fix1_fix2.json`
 - `scripts/diagnose_cifar10.py`
 - `checkpoints/diag_baseline_strong.pt`
 
@@ -157,16 +157,15 @@ Therefore the defensible claim is:
 ## Recommended files to share with the author
 
 1. `evidence/AUTHOR_PROTOCOL_EVIDENCE.md` (this audit)
-2. `evidence/reproduce_cifar10_run2.log`
-3. `evidence/reproduce_cifar10_fix.diff`
-4. `evidence/diagnostic_strong_run.log`
-5. `evidence/diagnostic_strong.json`
-6. `evidence/diagnostic_fix1_fix2.log`
-7. `evidence/diagnostic_fix1_fix2.json`
-8. `scripts/diagnose_cifar10.py`
+2. `evidence/readme_protocol/reproduce_cifar10_initial_unshuffled.log`
+3. `evidence/readme_protocol/reproduce_cifar10_run2.log`
+4. `patches/reproduce_cifar10_fix.diff`
+5. `evidence/diagnostic_extension/diagnostic_strong_run.log`
+6. `evidence/diagnostic_extension/diagnostic_strong.json`
+7. `evidence/diagnostic_extension/diagnostic_fix1_fix2.log`
+8. `evidence/diagnostic_extension/diagnostic_fix1_fix2.json`
+9. `scripts/diagnose_cifar10.py`
 
-Do not use the Hugging Face Space as reproduction evidence. Also do not send
-`evidence/CSE_Reproduction_Report.pdf` without revision: its conclusion treats
-the diagnostic changes as missing official-protocol steps, whereas they are
-extensions that differ from the paper's stated `tau_cov=0.85`, training-free
-setup.
+Do not use the former Hugging Face Space or any superseded generated report as
+reproduction evidence. The diagnostic changes are extensions that differ from
+the paper's stated `tau_cov=0.85`, training-free setup.

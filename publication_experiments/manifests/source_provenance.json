@@ -1,0 +1,12 @@
+{
+  "recorded_at_utc": "2026-07-30T15:12:02Z",
+  "repository": "https://github.com/VishalPramanik/CSE.git",
+  "branch": "main",
+  "original_commit": "a8462398a987bc9f5629aa4b1fa4e6a6e831d322",
+  "original_commit_short": "a846239",
+  "tracked_worktree_modified": [
+    "scripts/reproduce_cifar10.py"
+  ],
+  "tracked_diff_patch": "upstream_worktree.patch",
+  "note": "Untracked evidence, checkpoints, data, manuscripts, and prior diagnostic scripts were present and are protected. The publication pipeline is additive."
+}

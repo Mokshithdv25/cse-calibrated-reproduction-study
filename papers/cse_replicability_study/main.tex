@@ -1,0 +1,389 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xurl}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  citecolor=blue,
+  urlcolor=blue,
+  pdftitle={An Independent Audit of Contrastive Subnet Erasure under its Public CIFAR-10 README Protocol},
+  pdfauthor={Mokshith D. V.},
+  pdfsubject={Independent machine-unlearning replicability study},
+  pdfkeywords={machine unlearning, reproducibility, replicability, contrastive subnet erasure}
+}
+
+\title{%
+  \textbf{An Independent Audit of Contrastive Subnet Erasure under its Public CIFAR-10 README Protocol:}\\
+  Default-Configuration Outcomes and Calibrated Diagnostic Extensions
+}
+
+\author{
+  Mokshith D.\,V.\\
+  W.\,P.\ Carey School of Business, Arizona State University\\
+  M.S.\ Artificial Intelligence in Business (May 2026)\\
+  \texttt{mdiggena@asu.edu}
+}
+
+\date{July 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We report a systematic replicability study of \emph{Contrastive Subnet Erasure} (CSE),
+a training-free class-level unlearning method published at CVPR~2026~\cite{pramanik2026cse},
+using the official public GitHub repository~\cite{cse_github}.
+Following the README reproduction command on CIFAR-10 (ResNet-18, forget \texttt{airplane},
+background $D_b$ from 10\% of \texttt{bird}/\texttt{ship}), we find that the default
+configuration (\texttt{tau\_cov=0.85}) \emph{increases} forget-set test accuracy
+($\mathrm{Acc}_{ft}$: $0.808 \rightarrow 0.951$ on GPU) while \emph{decreasing} retain-set
+accuracy ($\mathrm{Acc}_{rt}$: $0.809 \rightarrow 0.645$), selecting 74\% of ResNet-18
+\texttt{layer4} channels---opposite to the paper's reported CSE row
+($\mathrm{Acc}_{ft}\approx 0.01$, $\mathrm{Acc}_{rt}\approx 0.95$).
+We verify a classifier-head finetuning bug (an unshuffled \texttt{DataLoader} causes
+class collapse in an early run), observe broad subnet selection at the repository
+default~$\tau$, and investigate feature--head mismatch as a diagnostic hypothesis.
+Using a diagnostic harness we developed (\texttt{diagnose\_cifar10.py}), we find that
+retain-only head recalibration (3~epochs) combined with smaller coverage thresholds
+($\tau \in \{0.05, 0.10, 0.20\}$) produces low forget-class accuracy
+($\mathrm{Acc}_{ft} \le 0.005$) while preserving retain accuracy
+($\mathrm{Acc}_{rt} \approx 0.82$) on CIFAR-10, with qualitatively similar behavior on
+Fashion-MNIST and SVHN.
+The CIFAR-10 calibrated result is reproduced on Apple MPS and NVIDIA Blackwell CUDA;
+the additional-dataset diagnostics were run on Apple MPS.
+Because these calibrated runs combine an encoder edit with head recalibration, they do
+not isolate the incremental contribution of CSE from recalibration itself.
+We do \textbf{not} claim reproduction of the paper's cross-dataset Table~1 protocol
+(CIFAR$\rightarrow$ImageNet), which is not implemented in the public repository.
+Our contribution is actionable diagnostic evidence and proposed protocol extensions,
+not confirmation of the authors' published numbers.
+\end{abstract}
+
+\section{Introduction}
+
+Machine unlearning aims to remove the influence of specific training data or concepts
+from a deployed model without full retraining.
+Contrastive Subnet Erasure (CSE)~\cite{pramanik2026cse} proposes a training-free,
+encoder-centric edit: identify a compact channel subnet salient to a \emph{target}
+(forget) concept via a contrastive generalized eigenproblem, then apply per-channel
+attenuation at inference time through forward hooks.
+
+The CVPR~2026 paper reports strong single-class cross-dataset results
+(e.g., ResNet-18: $\mathrm{Acc}_{ft}=0.01$, $\mathrm{Acc}_{rt}=0.95$, H-Mean$=0.96$).
+The authors released code on GitHub~\cite{cse_github} with a real-data README
+reproduction script and a synthetic quickstart.
+
+\textbf{Our goal} is not to claim a successful reproduction of Table~1, but to document
+\emph{what happens} when an independent researcher follows the public README protocol,
+\emph{which observations} accompany the default outcome, and \emph{which} diagnostic
+protocol changes produce the desired accuracy direction. We distinguish observed
+associations from causal explanations whenever the available evidence does not isolate
+an intervention.
+
+\section{Background: CSE and the Public Protocol}
+
+\subsection{CSE method (summary)}
+
+CSE operates on frozen pretrained encoder features at a chosen layer~$l$
+(default: ResNet-18 \texttt{layer4}, 512 channels):
+\begin{enumerate}
+  \item \textbf{Standardization} of target set $D_t$ and background set $D_b$.
+  \item \textbf{Contrastive subnet discovery} via generalized eigenvectors and greedy
+        coverage of salience mass parameterized by $\tau_{\mathrm{cov}}$ (Eq.~8
+        in~\cite{pramanik2026cse}; default $0.85$ in \texttt{cse/config.py}).
+  \item \textbf{Subnet attenuation} through per-channel scale/bias hooks (Sec.~3.4).
+\end{enumerate}
+The classification head is reinitialized and finetuned on CIFAR-10 before editing;
+the paper describes CSE as leaving task heads unchanged \emph{after} a suitable
+pre-edit classifier is established.
+
+\subsection{README reproduction command}
+
+We use the exact command from the repository README (commit
+\texttt{a846239}):
+\begin{verbatim}
+python scripts/reproduce_cifar10.py \
+  --backbone resnet18 \
+  --forget-class airplane \
+  --related bird ship \
+  --data ./data
+\end{verbatim}
+Subsets (Appendix~C.2 style, all from CIFAR-10):
+$D_t$ = 5{,}000 train \texttt{airplane}; $D_b$ = 10\% of \texttt{bird}+\texttt{ship}
+train ($\approx$1{,}000); retain = 45{,}000 train / 9{,}000 test non-airplane images.
+
+\subsection{Gap: README vs.\ paper Section~4}
+
+The paper's Section~4 describes \emph{cross-dataset} evaluation (forget CIFAR-10
+\texttt{airplane}, evaluate on ImageNet airliner/aircraft, retain warplane;
+$D_b$ from the evaluation dataset).
+The README script evaluates entirely on CIFAR-10.
+We therefore audit the \textbf{implemented} protocol, not the full Table~1 setup.
+
+\section{Experimental Setup}
+
+\paragraph{Hardware.}
+MacBook Air, Apple MPS (primary diagnostics); Google Colab Pro, NVIDIA RTX PRO 6000
+Blackwell, CUDA (confirmation runs).
+
+\noindent\textbf{Software.}\par
+Python~3.13, PyTorch~2.12, torchvision~0.27; package installed editable from
+GitHub~\cite{cse_github}.
+The CIFAR-10 archive and ResNet-18 ImageNet weights were checksum-verified; complete
+hashes are recorded in the evidence manifest.
+
+\paragraph{Metrics.}
+$\mathrm{Acc}_f$, $\mathrm{Acc}_{ft}$ (forget train/test), $\mathrm{Acc}_r$,
+$\mathrm{Acc}_{rt}$ (retain train/test), H-Mean, MIA (Appendix~C.3).
+Lower $\mathrm{Acc}_{ft}$ and higher $\mathrm{Acc}_{rt}$ indicate successful unlearning.
+
+\paragraph{Local modifications to official script.}
+We applied two fixes documented in the archived reproduction patch:
+(1)~\texttt{shuffle=True} during head finetune (prevents class collapse);
+(2)~MPS device fallback for local Mac execution.
+Evaluation loaders remain unshuffled.
+
+\paragraph{Diagnostic harness.}
+Our diagnostic harness finetunes the head once, sweeps $\tau_{\mathrm{cov}}$,
+optionally applies $N$-epoch retain-only head recalibration after each CSE edit, and
+restores baseline weights between $\tau$ values.
+Extensions to Fashion-MNIST and SVHN use the same protocol with dataset-specific
+forget/related classes.
+
+\section{Results}
+
+\subsection{Synthetic quickstart passes; real data default fails}
+
+\texttt{examples/quickstart.py} passes on CPU (subnet recovered, target variance collapsed,
+non-target preserved). This validates library plumbing only.
+
+The completed README-default run uses a 2-epoch head on Mac MPS; Table~\ref{tab:readme2}
+reports the result preserved in the evidence log.
+\begin{table}[h]
+\centering
+\caption{Official README script after shuffle bug fix (2-epoch head finetune, Mac MPS).}
+\label{tab:readme2}
+\begin{tabular}{lccccc}
+\toprule
+ & $\mathrm{Acc}_{ft}$ & $\mathrm{Acc}_{rt}$ & H-Mean & MIA & Subnet \\
+\midrule
+Original & 0.849 & 0.794 & 0.254 & 0.514 & --- \\
+CSE (default $\tau{=}0.85$) & \textbf{0.980} & \textbf{0.582} & 0.039 & 0.504 & 381/512 (74.4\%) \\
+Paper target (Table~1) & 0.01 & 0.95 & 0.96 & 0.01 & compact \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{GPU confirmation (15-epoch head, Colab CUDA).}
+Original forget/retain test accuracy is $0.808/0.809$; default CSE changes it to
+$0.951/0.645$ and selects 380/512 channels (74.2\%), a consistent failure mode across
+hardware.
+
+\subsection{Implementation bug: unshuffled head finetune}
+
+Before the shuffle fix, head finetune collapsed to predicting \texttt{airplane} for all
+inputs; both reported accuracies were either 0 or 1.0, depending on the metric.
+Indices were ordered retain-then-forget; without shuffling, SGD overfit the last class
+seen. This bug is independent of CSE but invalidates early runs.
+
+\subsection{Observation 1: broad subnet selection at default \texorpdfstring{$\tau$}{tau}}
+
+Table~\ref{tab:tau_norecal} sweeps $\tau_{\mathrm{cov}}$ \emph{without} recalibration
+(15-epoch baseline checkpoint, Mac MPS; JSON: \texttt{diagnostic\_strong\_rerun.json}).
+
+\begin{table}[h]
+\centering
+\caption{$\tau_{\mathrm{cov}}$ sweep \textbf{without} head recalibration (CIFAR-10 airplane).}
+\label{tab:tau_norecal}
+\begin{tabular}{ccccc}
+\toprule
+$\tau_{\mathrm{cov}}$ & Subnet & $\mathrm{Acc}_{ft}$ & $\mathrm{Acc}_{rt}$ & $\Delta\mathrm{Acc}_{ft}$ \\
+\midrule
+--- (Original) & --- & 0.808 & 0.809 & --- \\
+0.85 & 380/512 (74\%) & 0.951 & 0.646 & $+0.143$ \\
+0.60 & 226/512 (44\%) & 0.909 & 0.710 & $+0.101$ \\
+0.50 & 174/512 (34\%) & 0.900 & 0.732 & $+0.092$ \\
+0.40 & 128/512 (25\%) & 0.887 & 0.748 & $+0.079$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At \emph{every} tested $\tau$ without recalibration, $\mathrm{Acc}_{ft}$ \textbf{increases}
+relative to baseline---CSE never helps under this evaluation protocol.
+The default $\tau{=}0.85$ selects $\approx$74\% of channels in this implementation and
+protocol, which is difficult to reconcile with the method's stated goal of a
+\emph{compact, target-salient} subnet.
+
+\subsection{Diagnostic hypothesis: feature--head mismatch after editing}
+
+CSE modifies encoder features via hooks while the linear head was trained on pre-edit
+features. Without adaptation, retain accuracy degrades even when subnets shrink
+(Table~\ref{tab:tau_norecal}). This pattern motivates a feature--head mismatch
+hypothesis, but the completed diagnostic sweep does not establish that mechanism
+causally.
+
+\subsection{Proposed remedy: smaller \texorpdfstring{$\tau$}{tau} + retain-only recalibration}
+
+We test 3-epoch head recalibration on the 45{,}000-image retain train set (no forget
+images), combined with $\tau$ sweep.
+Results on Mac MPS (\texttt{diagnostic\_fix1\_fix2.json}) and Colab CUDA
+(\texttt{colab\_diagnostic.json}) agree qualitatively.
+
+\begin{table}[h]
+\centering
+\caption{CSE $\tau_{\mathrm{cov}}$ sweep \textbf{with} 3-epoch retain-only recalibration.}
+\label{tab:tau_recal}
+\begin{tabular}{lccccc}
+\toprule
+Platform & $\tau$ & Subnet & $\mathrm{Acc}_{ft}$ & $\mathrm{Acc}_{rt}$ & H-Mean \\
+\midrule
+Mac MPS  & 0.10 & 20/512 (3.9\%)  & 0.005 & 0.821 & 0.899 \\
+Mac MPS  & 0.05 & 9/512 (1.8\%)   & 0.009 & 0.820 & 0.898 \\
+Colab GPU & 0.20 & 49/512 (9.6\%)  & 0.000 & 0.819 & 0.900 \\
+Colab GPU & 0.10 & 20/512 (3.9\%)  & 0.001 & 0.816 & 0.899 \\
+Colab GPU & 0.85 & 380/512 (74\%)  & 0.000 & 0.811 & 0.895 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under the combined CSE-plus-recalibration condition, forget accuracy drops to
+$\le 0.005$ across $\tau$ values tested.
+Best retain/H-Mean on GPU occurs at $\tau{=}0.20$ ($\mathrm{Acc}_{rt}{=}0.819$,
+H-Mean${=}0.900$).
+The $\tau{=}0.85$ CUDA run also attains zero forget accuracy after recalibration, but it
+still contains a CSE edit and therefore is not a recalibration-only control. Large
+subnets also remain difficult to interpret as \emph{selective} editing.
+
+\paragraph{Baseline gap vs.\ paper.}
+Our pre-edit retain accuracy ($\approx 0.81$) remains below the paper's Original row
+($\mathrm{Acc}_{rt}{=}0.93$). Direct attribution is not possible because head training,
+evaluation data, and the README's within-CIFAR protocol differ from the paper's
+cross-dataset setup. The same confounding prevents a like-for-like comparison between
+our calibrated $\mathrm{Acc}_{rt}\approx0.82$ and the paper's CSE row ($0.95$).
+
+\subsection{Additional within-dataset diagnostics}
+
+We applied analogous within-dataset harnesses to additional vision datasets (not the
+paper's cross-dataset Table~1 configurations).
+
+\begin{table}[h]
+\centering
+\caption{Extension results with $\tau$ sweep + 3-epoch recalibration (Mac MPS).}
+\label{tab:extensions}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Dataset & Forget class & $\tau$ & $\mathrm{Acc}_{ft}$ pre$\rightarrow$post &
+$\mathrm{Acc}_{rt}$ pre$\rightarrow$post & H-Mean \\
+\midrule
+Fashion-MNIST & T-shirt/top & 0.10 & $0.869 \rightarrow 0.000$ &
+$0.835 \rightarrow 0.885$ & 0.939 \\
+SVHN & digit 1 & 0.10 & $0.310 \rightarrow 0.000$ &
+$0.418 \rightarrow 0.441$ & 0.612 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fashion-MNIST shows strong forgetting with improved retain accuracy.
+SVHN forgetting succeeds at $\tau{=}0.10$ but retain gains are modest ($+0.023$),
+suggesting dataset-dependent sensitivity.
+
+\section{Discussion}
+
+\paragraph{What the completed evidence establishes.}
+The audit supports three differently qualified findings:
+\begin{enumerate}
+  \item \textbf{Implementation finding:} unshuffled head finetuning invalidates the
+        early run by collapsing the classifier.
+  \item \textbf{Default-protocol observation:} $\tau_{\mathrm{cov}}{=}0.85$ selects
+        $\approx$74\% of channels and the edited model moves both reported accuracies in
+        the undesired direction under the README evaluation.
+  \item \textbf{Calibrated-extension observation:} smaller subnets followed by
+        retain-only head recalibration produce near-zero forget accuracy and retain
+        accuracy near the pre-edit baseline. The design does not identify how much of
+        that change is attributable to CSE rather than recalibration.
+\end{enumerate}
+
+\paragraph{Relation to the paper's claims.}
+The paper emphasizes compact subnets and training-free encoder edits with unchanged heads
+\emph{after} a strong pre-edit classifier.
+Our results suggest the \emph{released} defaults do not achieve the reported behavior on
+the README protocol. The calibrated extension is useful as a practical diagnostic, but
+it changes the method's training-free evaluation contract and is not evidence that those
+changes recover the paper's cross-dataset result.
+
+\paragraph{What we do not claim.}
+\begin{itemize}
+  \item Reproduction of Table~1 cross-dataset ImageNet numbers.
+  \item That our $\tau{=}0.10$ + recalibration protocol matches the authors' private setup
+        (the paper lists $\tau_{\mathrm{cov}}{=}0.85$ in \texttt{configs/default.yaml}).
+  \item Comparison to baselines ESC/DELETE (not implemented in the public repo).
+\end{itemize}
+
+\paragraph{Recommendations for the authors and practitioners.}
+\begin{enumerate}
+  \item Document head finetune requirements (epochs, shuffling) explicitly.
+  \item Report expected subnet sizes on CIFAR-10 \texttt{layer4} at default~$\tau$.
+  \item Clarify whether post-edit head recalibration is used in paper experiments.
+  \item Release the cross-dataset CIFAR$\rightarrow$ImageNet evaluation script or mapping.
+  \item Ship \texttt{diagnose\_cifar10.py} or equivalent $\tau$ ablation in the official repo.
+\end{enumerate}
+
+\section{Limitations and Future Work}
+
+\begin{itemize}
+  \item The calibrated evidence does not isolate recalibration-only, CSE-only, and their
+        interaction at publication scale. A completed small-data smoke grid validates the
+        factorial pipeline but has an undertrained 13\% baseline and is intentionally
+        excluded from scientific inference.
+  \item Multiple forget classes and backbones (EfficientNet-B0, Swin-T).
+  \item MIA metrics skipped in most diagnostic runs for speed ($\mathrm{MIA{=}NaN}$ in JSON logs).
+  \item The default and calibrated CUDA jobs trained separate nominally identical seed-0
+        baselines. Their reported baseline metrics match, but the CUDA checkpoint was not
+        preserved, so byte-identical checkpoint identity cannot be established.
+  \item ImageNet cross-dataset protocol (\texttt{reproduce\_paper\_crossdataset.py} started
+        but mapping unconfirmed with authors).
+  \item Single independent researcher; author response not yet incorporated.
+\end{itemize}
+
+\section{Conclusion}
+
+Independent execution of the public CSE repository's CIFAR-10 README protocol does not
+reproduce the CVPR~2026 paper's reported unlearning direction: default settings increase
+forget accuracy and reduce retain accuracy while selecting roughly three-quarters of
+\texttt{layer4}. We identify a finetune shuffling bug that invalidated an early run and
+observe broad default subnet selection; a feature--head mismatch remains a diagnostic
+hypothesis rather than an isolated causal result.
+A diagnostic protocol combining smaller~$\tau$ and brief retain-only head recalibration
+produces $\mathrm{Acc}_{ft}\approx 0$ with $\mathrm{Acc}_{rt}\approx 0.82$ on CIFAR-10,
+with similar forget-accuracy suppression on Fashion-MNIST and SVHN. These combined
+conditions do not isolate the incremental contribution of CSE.
+We release all logs, JSON metrics, patches, and diagnostic code in the \texttt{evidence/}
+directory for verification.
+
+\section*{Reproducibility Statement}
+
+All commands, commit hashes, checksums, and result files are listed in
+the public repository's protocol audit, claim--evidence map, and publication guide.
+The repository also preserves the README-run log, Mac MPS default and calibrated JSON,
+CUDA diagnostic JSON, additional-dataset JSON, the exact reproduction patch, and the
+diagnostic scripts. These supporting artifacts are not required to compile this paper.
+
+\section*{Acknowledgments}
+
+We thank the authors of CSE for releasing open-source code and the CVPR~2026 paper.
+This study was conducted independently and has not been endorsed by the original authors.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

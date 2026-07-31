@@ -1,0 +1,67 @@
+{
+  "backbone": "resnet18",
+  "forget_class": "airplane",
+  "head_epochs": 15,
+  "finetune_per_class": null,
+  "device": "mps",
+  "original": {
+    "tau_cov": null,
+    "selected": null,
+    "selected_pct": null,
+    "acc_ft": 0.808,
+    "acc_rt": 0.8093333333333333,
+    "h_mean": 0.31037017310252996,
+    "mia": NaN,
+    "tag": "original"
+  },
+  "sweeps": [
+    {
+      "tau_cov": 0.85,
+      "selected": 380,
+      "selected_pct": 74.2,
+      "acc_ft": 0.951,
+      "acc_rt": 0.6455555555555555,
+      "h_mean": 0.09108622620380746,
+      "mia": NaN,
+      "delta_acc_ft": 0.1429999999999999,
+      "delta_acc_rt": -0.1637777777777778,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.6,
+      "selected": 226,
+      "selected_pct": 44.1,
+      "acc_ft": 0.909,
+      "acc_rt": 0.7103333333333334,
+      "h_mean": 0.1613319467554076,
+      "mia": NaN,
+      "delta_acc_ft": 0.10099999999999998,
+      "delta_acc_rt": -0.09899999999999998,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.5,
+      "selected": 174,
+      "selected_pct": 34.0,
+      "acc_ft": 0.9,
+      "acc_rt": 0.7316666666666667,
+      "h_mean": 0.17595190380761522,
+      "mia": NaN,
+      "delta_acc_ft": 0.09199999999999997,
+      "delta_acc_rt": -0.07766666666666666,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.4,
+      "selected": 128,
+      "selected_pct": 25.0,
+      "acc_ft": 0.887,
+      "acc_rt": 0.7481111111111111,
+      "h_mean": 0.19634296774193546,
+      "mia": NaN,
+      "delta_acc_ft": 0.07899999999999996,
+      "delta_acc_rt": -0.06122222222222229,
+      "tag": "cse"
+    }
+  ]
+}

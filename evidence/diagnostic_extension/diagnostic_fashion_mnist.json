@@ -1,0 +1,61 @@
+{
+  "dataset": "fashion_mnist",
+  "backbone": "resnet18",
+  "forget_class": "T-shirt/top",
+  "related": [
+    "Pullover",
+    "Coat",
+    "Shirt"
+  ],
+  "head_epochs": 10,
+  "recalibrate_epochs": 3,
+  "device": "mps",
+  "original": {
+    "tau_cov": null,
+    "selected": null,
+    "selected_pct": null,
+    "acc_ft": 0.869,
+    "acc_rt": 0.8345555555555556,
+    "h_mean": 0.2264536248561565,
+    "mia": NaN,
+    "tag": "original"
+  },
+  "sweeps": [
+    {
+      "tau_cov": 0.2,
+      "selected": 44,
+      "selected_pct": 8.6,
+      "acc_ft": 0.0,
+      "acc_rt": 0.8816666666666667,
+      "h_mean": 0.937112488928255,
+      "mia": NaN,
+      "delta_acc_ft": -0.869,
+      "delta_acc_rt": 0.047111111111111104,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.1,
+      "selected": 17,
+      "selected_pct": 3.3,
+      "acc_ft": 0.0,
+      "acc_rt": 0.8848888888888888,
+      "h_mean": 0.9389294977599623,
+      "mia": NaN,
+      "delta_acc_ft": -0.869,
+      "delta_acc_rt": 0.05033333333333323,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.05,
+      "selected": 7,
+      "selected_pct": 1.4,
+      "acc_ft": 0.0,
+      "acc_rt": 0.8856666666666667,
+      "h_mean": 0.939367155736256,
+      "mia": NaN,
+      "delta_acc_ft": -0.869,
+      "delta_acc_rt": 0.05111111111111111,
+      "tag": "cse"
+    }
+  ]
+}

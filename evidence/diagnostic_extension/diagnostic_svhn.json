@@ -1,0 +1,61 @@
+{
+  "dataset": "svhn",
+  "backbone": "resnet18",
+  "forget_class": "1",
+  "related": [
+    "7",
+    "9"
+  ],
+  "head_epochs": 10,
+  "finetune_per_class": 2000,
+  "recalibrate_epochs": 3,
+  "device": "mps",
+  "original": {
+    "tau_cov": null,
+    "selected": null,
+    "selected_pct": null,
+    "acc_ft": 0.30986467934889195,
+    "acc_rt": 0.41757034347680694,
+    "h_mean": 0.5203188034912516,
+    "mia": NaN,
+    "tag": "original"
+  },
+  "sweeps": [
+    {
+      "tau_cov": 0.2,
+      "selected": 66,
+      "selected_pct": 12.9,
+      "acc_ft": 0.0,
+      "acc_rt": 0.348922753547031,
+      "h_mean": 0.5173354109855863,
+      "mia": NaN,
+      "delta_acc_ft": -0.30986467934889195,
+      "delta_acc_rt": -0.06864758992977593,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.1,
+      "selected": 29,
+      "selected_pct": 5.7,
+      "acc_ft": 0.0,
+      "acc_rt": 0.44064395929871497,
+      "h_mean": 0.6117319362005504,
+      "mia": NaN,
+      "delta_acc_ft": -0.30986467934889195,
+      "delta_acc_rt": 0.023073615821908033,
+      "tag": "cse"
+    },
+    {
+      "tau_cov": 0.05,
+      "selected": 13,
+      "selected_pct": 2.5,
+      "acc_ft": 0.0,
+      "acc_rt": 0.4112167391200497,
+      "h_mean": 0.5827832503977524,
+      "mia": NaN,
+      "delta_acc_ft": -0.30986467934889195,
+      "delta_acc_rt": -0.0063536043567572476,
+      "tag": "cse"
+    }
+  ]
+}

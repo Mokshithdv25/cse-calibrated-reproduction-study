@@ -1,0 +1,18 @@
+Loaded checkpoint: checkpoints/fmnist_baseline.pt
+
+========================================================================
+CSE Fashion-MNIST diagnostic
+========================================================================
+device=mps  backbone=resnet18  forget='T-shirt/top'
+head_epochs=10  recalibrate=3
+tau_cov sweep=[0.2, 0.1, 0.05]
+Original: Acc_f=0.891  Acc_ft=0.869  Acc_r=0.840  Acc_rt=0.835  H-Mean=0.226  MIA=nan
+------------------------------------------------------------------------
+  recalibrating head for 3 epoch(s) ...
+    0.20    44/512 (  8.6%)    0.000    0.882    0.937    -0.869    +0.047
+  recalibrating head for 3 epoch(s) ...
+    0.10    17/512 (  3.3%)    0.000    0.885    0.939    -0.869    +0.050
+  recalibrating head for 3 epoch(s) ...
+    0.05     7/512 (  1.4%)    0.000    0.886    0.939    -0.869    +0.051
+
+Wrote evidence/diagnostic_fashion_mnist.json

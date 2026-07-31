@@ -1,0 +1,9 @@
+{
+  "status": "initial_local_audit",
+  "recorded_at": "2026-07-30",
+  "platform": "macOS arm64",
+  "cifar10_archive_sha256": "6d958be074577803d12ecdefd02955f39262c83c16fe9348329d7fe0b5c001ce",
+  "colab_lockfile": "configs/requirements-colab.txt",
+  "colab_lockfile_sha256": "cb9aa892785cc8e0530791e2cf1af178f671f52be5bcac8b8242f7851b1ba159",
+  "note": "Every run records the live Python, package, accelerator, Git, command, and dataset environment. This audit host has a stale project venv symlink; publication execution should use a clean Colab or Python 3.10/3.11 environment."
+}

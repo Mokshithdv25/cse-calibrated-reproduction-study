@@ -1,0 +1,16 @@
+\begin{thebibliography}{1}
+
+\bibitem{cse_github}
+Vishal Pramanik.
+\newblock Contrastive subnet erasure (cse) -- official repository, 2026.
+\newblock Commit a8462398a987bc9f5629aa4b1fa4e6e831d322.
+
+\bibitem{pramanik2026cse}
+Vishal Pramanik, Maisha Maliha, Susmit Jha, Alvaro Velasquez, Olivera Kotevska,
+  and Sumit~Kumar Jha.
+\newblock Selective amnesia using contrastive subnet erasure for class-level
+  unlearning in vision models.
+\newblock In {\em Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition (CVPR)}, 2026.
+
+\end{thebibliography}
