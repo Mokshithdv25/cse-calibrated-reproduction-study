@@ -1,0 +1,12 @@
+# Recommended clean validation environment (Python 3.10 or 3.11).
+# This lockfile is for rerunning the public scripts. It is not a claim that the
+# archived local and CUDA evidence used these exact package builds; see
+# provenance/MANIFEST.json for the environment limits of those historical runs.
+torch==2.5.1
+torchvision==0.20.1
+numpy==1.26.4
+scipy==1.13.1
+scikit-learn==1.5.2
+tqdm==4.66.5
+PyYAML==6.0.2
+pytest==8.3.3

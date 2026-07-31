@@ -1,0 +1,6 @@
+Backbone=resnet18  forget='airplane'  D_b=['bird', 'ship'] (10%)  edit-layer=layer4
+Original : Acc_f=0.868  Acc_ft=0.849  Acc_r=0.811  Acc_rt=0.794  H-Mean=0.254  MIA=0.514
+CSE edit summary
+------------------------------------------------
+              layer4 | channels= 512 | selected= 381 ( 74.4%)
+CSE      : Acc_f=0.987  Acc_ft=0.980  Acc_r=0.595  Acc_rt=0.582  H-Mean=0.039  MIA=0.504

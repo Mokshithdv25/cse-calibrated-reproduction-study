@@ -1,0 +1,36 @@
+# Local environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated data, weights, and experiment outputs
+data/
+torch_cache/
+checkpoints/
+runs/
+artifacts/
+*.pt
+*.pth
+
+# Secrets and local configuration
+.env
+.env.*
+secrets.local.env
+*.pem
+*.key
+
+# Editors and operating systems
+.DS_Store
+.vscode/
+.idea/
+
+# Generated documents and archives
+*.aux
+*.bbl
+*.blg
+*.log.tmp
+*.zip

@@ -1,0 +1,28 @@
+Finetune: 15 epochs on full train (50000 images)
+Saved checkpoint: checkpoints/colab_baseline.pt
+
+========================================================================
+CSE CIFAR-10 diagnostic
+========================================================================
+device=cuda  backbone=resnet18  forget='airplane'
+head_epochs=15  finetune_per_class=None
+tau_cov sweep=[0.85, 0.3, 0.2, 0.1, 0.05]
+Original: Acc_f=0.820  Acc_ft=0.808  Acc_r=0.833  Acc_rt=0.809  H-Mean=0.310  MIA=nan
+------------------------------------------------------------------------
+ tau_cov      selected   Acc_ft   Acc_rt   H-Mean   dAcc_ft   dAcc_rt
+------------------------------------------------------------------------
+  recalibrating head for 3 epoch(s) on retain set (45000 images) ...
+    0.85   380/512 ( 74.2%)    0.000    0.811    0.895    -0.808    +0.001
+  recalibrating head for 3 epoch(s) on retain set (45000 images) ...
+    0.30    86/512 ( 16.8%)    0.000    0.812    0.896    -0.808    +0.003
+  recalibrating head for 3 epoch(s) on retain set (45000 images) ...
+    0.20    49/512 (  9.6%)    0.000    0.819    0.900    -0.808    +0.010
+  recalibrating head for 3 epoch(s) on retain set (45000 images) ...
+    0.10    20/512 (  3.9%)    0.001    0.816    0.899    -0.807    +0.007
+  recalibrating head for 3 epoch(s) on retain set (45000 images) ...
+    0.05     9/512 (  1.8%)    0.004    0.807    0.892    -0.804    -0.002
+------------------------------------------------------------------------
+dAcc_ft < 0 and dAcc_rt > 0 means CSE is helping (forget down, retain up).
+Paper Fig. 5(d) target: Acc_ft≈0.02, Acc_rt≈0.93
+
+Wrote evidence/colab_diagnostic.json

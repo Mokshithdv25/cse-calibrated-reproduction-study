@@ -1,0 +1,2 @@
+# Preserve archived patch bytes; whitespace inside the patch is evidence.
+patches/*.diff -whitespace

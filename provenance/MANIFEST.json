@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "study_status": "descriptive_protocol_audit",
+  "prepared_date": "2026-07-30",
+  "upstream": {
+    "repository": "https://github.com/VishalPramanik/CSE.git",
+    "branch": "main",
+    "commit": "a8462398a987bc9f5629aa4b1fa4e6a6e831d322",
+    "license": "MIT"
+  },
+  "claim_limits": [
+    "The public script evaluates within CIFAR-10 and is not the paper's cross-dataset Table 1 protocol.",
+    "The calibrated result combines a smaller tau with retain-only classifier-head recalibration.",
+    "No matched recalibration-only result exists in the archived evidence.",
+    "The archived evidence does not establish CSE's incremental causal effect or encoder-level erasure."
+  ],
+  "evidence": [
+    {
+      "path": "evidence/readme_protocol/reproduce_cifar10_run2.log",
+      "sha256": "354e96f56e7f21ad8b37bf074d7150f526d68b944944a0426dcf450b57a86288",
+      "role": "Mac README-style protocol after local training-loader fix"
+    },
+    {
+      "path": "evidence/diagnostic_extension/diagnostic_strong_rerun.log",
+      "sha256": "f06dd144da9197240e9f9a4e3334198b2e6e7243f4b5405850c4b28b3a733c7c",
+      "role": "Mac strong-baseline CSE-only tau sweep log"
+    },
+    {
+      "path": "evidence/diagnostic_extension/diagnostic_strong_rerun.json",
+      "sha256": "4a96d2cfe71283ab61aa7b9f79a972833613f31971b9aea50e8be38cc6faef1a",
+      "role": "Mac strong-baseline CSE-only tau sweep metrics"
+    },
+    {
+      "path": "evidence/diagnostic_extension/diagnostic_fix1_fix2.log",
+      "sha256": "a4620e46b35d2547ff1ad70131adb2e12d44d6875d14ffd9fc38b7f06ad99c57",
+      "role": "Mac combined tau plus retain-only recalibration log"
+    },
+    {
+      "path": "evidence/diagnostic_extension/diagnostic_fix1_fix2.json",
+      "sha256": "177aaae1bfc2a097a21d6d6876f651aa8ebe514fd0cf479f08e1b0153ed72a25",
+      "role": "Mac combined tau plus retain-only recalibration metrics"
+    },
+    {
+      "path": "evidence/cuda_raw/colab_readme_run.log",
+      "sha256": "dfe40755ae06411599a1904663289c7bb85183aa42bf6acd76db9a3454999944",
+      "role": "Raw downloaded CUDA README-style log"
+    },
+    {
+      "path": "evidence/cuda_raw/colab_diagnostic.log",
+      "sha256": "a91da468e6d6f33ff8650cb8345317e5c9e83e895f1ce1a3f82c0a8a5ad9db0e",
+      "role": "Raw downloaded CUDA combined diagnostic log"
+    },
+    {
+      "path": "evidence/cuda_raw/colab_diagnostic.json",
+      "sha256": "88b6ab106293fa30d71c78e20e9c171d3f42fd77399bae80f3346ce8be60f129",
+      "role": "Raw downloaded CUDA combined diagnostic metrics"
+    },
+    {
+      "path": "evidence/AUTHOR_PROTOCOL_EVIDENCE.md",
+      "sha256": "20e0423aad6b89fb4d548fd712ddb249381ce0259f16b69545eedfe1350ab622",
+      "role": "Audited protocol narrative retained from the source checkout"
+    },
+    {
+      "path": "patches/reproduce_cifar10_fix.diff",
+      "sha256": "256d9cb4f686b7285153b168be9a002469b3e43041d04002803ad314caf115b9",
+      "role": "Patch from upstream README script to the locally executed version"
+    }
+  ],
+  "referenced_but_not_distributed": [
+    {
+      "path_in_source_checkout": "checkpoints/diag_baseline_strong.pt",
+      "size_bytes": 44805707,
+      "sha256": "9e5da86ecdd641cf34b86df291eee86dd71462c3d1285a432b440d1f474add33",
+      "reason": "Model checkpoint excluded from Git; hash retained for provenance"
+    },
+    {
+      "path_in_source_checkout": "cse_colab_evidence (1).zip",
+      "size_bytes": 1776,
+      "sha256": "21795646552f09d91d40a3a33a20c19415ded6d539759d8b08198822d2e1421a",
+      "reason": "Archive excluded after its three raw members were extracted and individually hashed"
+    }
+  ],
+  "environment_limits": {
+    "mac": "Python 3.13, PyTorch 2.12, torchvision 0.27 were documented in the source audit; the original environment is not bundled.",
+    "cuda": "Device type cuda is in the raw log, but exact package, driver, runtime duration, and checkpoint hash were not preserved.",
+    "recommended_rerun": "requirements-lock.txt defines a clean validation environment, not the exact historical environment."
+  }
+}

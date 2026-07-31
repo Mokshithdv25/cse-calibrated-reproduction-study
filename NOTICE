@@ -1,0 +1,20 @@
+Independent calibrated reproduction study
+==========================================
+
+This repository contains source code derived from:
+
+  Contrastive Subnet Erasure (CSE)
+  https://github.com/VishalPramanik/CSE
+  upstream commit a8462398a987bc9f5629aa4b1fa4e6a6e831d322
+
+The upstream source is Copyright (c) 2026 Vishal Pramanik and is distributed
+under the MIT License included in this repository.
+
+Study-specific changes include an MPS device fallback, shuffled classifier-head
+training, a tau-coverage diagnostic harness, retain-only head recalibration,
+evidence organization, and documentation that distinguishes the public
+within-CIFAR-10 protocol from the paper's cross-dataset evaluation.
+
+This independent study is not endorsed by the original authors. Its calibrated
+extension does not establish that CSE causes forgetting beyond classifier-head
+recalibration.

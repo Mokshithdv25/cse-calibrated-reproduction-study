@@ -1,0 +1,21 @@
+Loaded checkpoint: checkpoints/diag_baseline_strong.pt
+
+========================================================================
+CSE CIFAR-10 diagnostic
+========================================================================
+device=mps  backbone=resnet18  forget='airplane'
+head_epochs=10  finetune_per_class=None
+tau_cov sweep=[0.85, 0.6, 0.5, 0.4]
+Original: Acc_f=0.820  Acc_ft=0.808  Acc_r=0.833  Acc_rt=0.809  H-Mean=0.310  MIA=nan
+------------------------------------------------------------------------
+ tau_cov      selected   Acc_ft   Acc_rt   H-Mean   dAcc_ft   dAcc_rt
+------------------------------------------------------------------------
+    0.85   380/512 ( 74.2%)    0.951    0.646    0.091    +0.143    -0.164
+    0.60   226/512 ( 44.1%)    0.909    0.710    0.161    +0.101    -0.099
+    0.50   174/512 ( 34.0%)    0.900    0.732    0.176    +0.092    -0.078
+    0.40   128/512 ( 25.0%)    0.887    0.748    0.196    +0.079    -0.061
+------------------------------------------------------------------------
+dAcc_ft < 0 and dAcc_rt > 0 means CSE is helping (forget down, retain up).
+Paper Fig. 5(d) target: Acc_ft≈0.02, Acc_rt≈0.93
+
+Wrote evidence/diagnostic_strong_rerun.json
