@@ -67,6 +67,12 @@ byte-identical checkpoint identity cannot be established.
 - [Claim-to-evidence map](papers/cse_replicability_study/CLAIMS_AND_EVIDENCE.md)
 - [Publication and submission guide](papers/PUBLICATION_GUIDE.md)
 - [Tested factorial experiment pipeline](publication_experiments/)
+- [Unified Phase 1 factorial runner](EXPERIMENTS.md)
+- [Phase 1 implementation audit](experiments/IMPLEMENTATION_AUDIT.md)
+- [Reproducibility contract](REPRODUCIBILITY.md)
+- [Phase 1 artifact schema](RESULT_SCHEMA.md)
+- [Machine-readable claim map](reports/claim_evidence_map.json)
+- [Google Colab Phase 1 pilot runbook](COLAB_PILOT.md)
 
 The manuscript reports only the completed README-protocol and calibrated
 diagnostic evidence. The factorial pipeline's completed small-data smoke grid

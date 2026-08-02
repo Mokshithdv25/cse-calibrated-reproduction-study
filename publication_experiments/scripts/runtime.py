@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import random
-import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +19,10 @@ from cse import CSE, CSEConfig
 from cse.attenuation import AttenuationHook, AttenuationParams, build_attenuation
 from cse.features import FeatureExtractor, resolve_module
 
-from common import CIFAR10_CLASSES, RunSpec, fingerprint, sha256_file
+try:  # Package import used by ``python -m experiments.run``.
+    from .common import CIFAR10_CLASSES, RunSpec, fingerprint, sha256_file
+except ImportError:  # Direct-script compatibility for the legacy runner.
+    from common import CIFAR10_CLASSES, RunSpec, fingerprint, sha256_file
 
 
 def set_deterministic(seed: int) -> None:
@@ -54,15 +55,22 @@ def hardware_info(device: torch.device) -> dict[str, Any]:
         "full_precision": True,
     }
     if device.type == "cuda":
+        properties = torch.cuda.get_device_properties(device)
         info.update({
             "gpu_name": torch.cuda.get_device_name(device),
             "cuda_runtime": torch.version.cuda,
+            "cudnn_version": torch.backends.cudnn.version(),
             "gpu_count": torch.cuda.device_count(),
+            "gpu_total_memory_bytes": int(properties.total_memory),
+            "gpu_compute_capability": list(torch.cuda.get_device_capability(device)),
         })
     else:
         info["gpu_name"] = None
         info["cuda_runtime"] = None
+        info["cudnn_version"] = None
         info["gpu_count"] = 0
+        info["gpu_total_memory_bytes"] = None
+        info["gpu_compute_capability"] = None
     return info
 
 
@@ -132,6 +140,89 @@ def classifier_head(model: nn.Module) -> nn.Linear:
         if candidates:
             return candidates[-1]
     raise TypeError("Could not resolve a supported linear classifier head")
+
+
+def set_head_only_training_mode(model: nn.Module) -> nn.Linear:
+    """Put only the supported classifier head in training mode.
+
+    Calling ``model.eval()`` on every invocation makes this defensive against
+    an earlier ``model.train()`` call: encoder modules, including every
+    BatchNorm module, are reset to evaluation mode before the next forward.
+    """
+    model.eval()
+    head = classifier_head(model)
+    head.train()
+    head_modules = set(head.modules())
+    active_encoder_modules = [
+        name for name, module in model.named_modules()
+        if module not in head_modules and module.training
+    ]
+    if active_encoder_modules:
+        raise RuntimeError(
+            f"Encoder modules unexpectedly remain in training mode: "
+            f"{active_encoder_modules}"
+        )
+    active_batch_norm = [
+        name for name, module in model.named_modules()
+        if isinstance(module, nn.modules.batchnorm._BatchNorm) and module.training
+    ]
+    if active_batch_norm:
+        raise RuntimeError(
+            f"Encoder BatchNorm modules unexpectedly remain in training mode: "
+            f"{active_batch_norm}"
+        )
+    if not head.training:
+        raise RuntimeError("Classifier head did not enter training mode")
+    return head
+
+
+def _head_parameter_names(model: nn.Module) -> set[str]:
+    head_parameter_ids = {id(parameter) for parameter in classifier_head(model).parameters()}
+    return {
+        name for name, parameter in model.named_parameters()
+        if id(parameter) in head_parameter_ids
+    }
+
+
+def _snapshot_named_parameters(
+    model: nn.Module, names: set[str]
+) -> dict[str, torch.Tensor]:
+    return {
+        name: parameter.detach().cpu().clone()
+        for name, parameter in model.named_parameters()
+        if name in names
+    }
+
+
+def _snapshot_encoder_state(
+    model: nn.Module, head_parameter_names: set[str]
+) -> dict[str, torch.Tensor]:
+    return {
+        name: value.detach().cpu().clone()
+        for name, value in model.state_dict().items()
+        if name not in head_parameter_names
+    }
+
+
+def _snapshot_batch_norm_buffers(model: nn.Module) -> dict[str, torch.Tensor]:
+    output: dict[str, torch.Tensor] = {}
+    for module_name, module in model.named_modules():
+        if not isinstance(module, nn.modules.batchnorm._BatchNorm):
+            continue
+        for buffer_name in ("running_mean", "running_var", "num_batches_tracked"):
+            value = getattr(module, buffer_name, None)
+            if value is not None:
+                key = f"{module_name}.{buffer_name}" if module_name else buffer_name
+                output[key] = value.detach().cpu().clone()
+    return output
+
+
+def _changed_tensor_names(
+    before: dict[str, torch.Tensor], after: dict[str, torch.Tensor]
+) -> list[str]:
+    if before.keys() != after.keys():
+        return sorted(set(before) ^ set(after))
+    return sorted(name for name in before if not torch.equal(before[name], after[name]))
 
 
 @dataclass
@@ -397,6 +488,26 @@ def train_baseline(
     head = classifier_head(model)
     for parameter in head.parameters():
         parameter.requires_grad_(True)
+    head_parameter_names = _head_parameter_names(model)
+    encoder_parameter_names = {
+        name for name, _ in model.named_parameters()
+        if name not in head_parameter_names
+    }
+    if any(
+        parameter.requires_grad
+        for name, parameter in model.named_parameters()
+        if name in encoder_parameter_names
+    ):
+        raise RuntimeError("An encoder parameter remains trainable")
+    initial_full_state = {
+        name: value.detach().cpu().clone()
+        for name, value in model.state_dict().items()
+    }
+    encoder_parameters_before = _snapshot_named_parameters(
+        model, encoder_parameter_names
+    )
+    encoder_state_before = _snapshot_encoder_state(model, head_parameter_names)
+    batch_norm_before = _snapshot_batch_norm_buffers(model)
     train_loader = make_loader(
         data.train, data.train_indices, int(cfg["batch_size"]), True, seed
     )
@@ -412,10 +523,13 @@ def train_baseline(
     best_state: dict[str, torch.Tensor] | None = None
     curve: list[dict[str, Any]] = []
     for epoch in range(1, int(cfg["epochs"]) + 1):
-        model.train()
+        set_head_only_training_mode(model)
         loss_sum = 0.0
         count = 0
         for images, targets in train_loader:
+            # Reset defensively before every forward so a future train() call
+            # cannot silently reactivate encoder or BatchNorm training state.
+            set_head_only_training_mode(model)
             optimizer.zero_grad(set_to_none=True)
             loss = F.cross_entropy(model(images.to(device)), targets.to(device))
             loss.backward()
@@ -440,10 +554,87 @@ def train_baseline(
         raise RuntimeError("Baseline training produced no checkpoint")
     model.load_state_dict(best_state)
     model.eval()
+    if any(
+        parameter.requires_grad
+        for name, parameter in model.named_parameters()
+        if name in encoder_parameter_names
+    ):
+        raise RuntimeError("An encoder parameter became trainable during baseline training")
+    if not all(
+        parameter.requires_grad
+        for name, parameter in model.named_parameters()
+        if name in head_parameter_names
+    ):
+        raise RuntimeError("A classifier-head parameter became frozen during training")
+    encoder_parameters_after = _snapshot_named_parameters(
+        model, encoder_parameter_names
+    )
+    encoder_state_after = _snapshot_encoder_state(model, head_parameter_names)
+    batch_norm_after = _snapshot_batch_norm_buffers(model)
+    encoder_parameter_changes = _changed_tensor_names(
+        encoder_parameters_before, encoder_parameters_after
+    )
+    encoder_state_changes = _changed_tensor_names(
+        encoder_state_before, encoder_state_after
+    )
+    batch_norm_changes = _changed_tensor_names(batch_norm_before, batch_norm_after)
+    running_mean_changes = [
+        name for name in batch_norm_changes if name.endswith(".running_mean")
+    ]
+    running_var_changes = [
+        name for name in batch_norm_changes if name.endswith(".running_var")
+    ]
+    batches_tracked_changes = [
+        name for name in batch_norm_changes if name.endswith(".num_batches_tracked")
+    ]
+    if encoder_parameter_changes:
+        raise RuntimeError(
+            f"Encoder parameters changed during baseline head training: "
+            f"{encoder_parameter_changes}"
+        )
+    if running_mean_changes:
+        raise RuntimeError(f"BatchNorm running_mean changed: {running_mean_changes}")
+    if running_var_changes:
+        raise RuntimeError(f"BatchNorm running_var changed: {running_var_changes}")
+    if batches_tracked_changes:
+        raise RuntimeError(
+            f"BatchNorm num_batches_tracked changed: {batches_tracked_changes}"
+        )
+    if encoder_state_changes:
+        raise RuntimeError(
+            f"Encoder state changed during baseline head training: "
+            f"{encoder_state_changes}"
+        )
+    final_full_state = {
+        name: value.detach().cpu().clone()
+        for name, value in model.state_dict().items()
+    }
+    changed_state_names = _changed_tensor_names(initial_full_state, final_full_state)
+    non_head_changes = sorted(set(changed_state_names) - head_parameter_names)
+    if non_head_changes:
+        raise RuntimeError(
+            f"Non-head state changed during baseline training: {non_head_changes}"
+        )
+    if not changed_state_names:
+        raise RuntimeError("Baseline training did not change classifier-head parameters")
     return {
         "best_validation_accuracy": best_accuracy,
         "best_epoch": max(curve, key=lambda row: row["validation_accuracy"])["epoch"],
         "learning_curve": curve,
+        "encoder_frozen_verified": True,
+        "encoder_requires_grad_false_verified": True,
+        "encoder_eval_mode_verified": True,
+        "batch_norm_statistics_immutable_verified": True,
+        "encoder_parameters_before_sha256": state_dict_hash(encoder_parameters_before),
+        "encoder_parameters_after_sha256": state_dict_hash(encoder_parameters_after),
+        "encoder_state_before_sha256": state_dict_hash(encoder_state_before),
+        "encoder_state_after_sha256": state_dict_hash(encoder_state_after),
+        "batch_norm_buffers_before_sha256": state_dict_hash(batch_norm_before),
+        "batch_norm_buffers_after_sha256": state_dict_hash(batch_norm_after),
+        "batch_norm_buffer_names": sorted(batch_norm_before),
+        "changed_state_names": changed_state_names,
+        "head_parameter_names": sorted(head_parameter_names),
+        "only_classifier_head_parameters_changed": True,
     }
 
 
@@ -740,7 +931,12 @@ def recalibrate_head(
     optimizer = _optimizer(head.parameters(), cfg)
     try:
         for _ in range(int(cfg["epochs"])):
-            model.train()
+            # Freezing parameters is insufficient for a frozen encoder: a
+            # whole-model train() call would still mutate BatchNorm buffers.
+            # Keep every encoder module in evaluation mode and train only the
+            # linear head (whose train/eval behavior is identical).
+            model.eval()
+            head.train()
             for images, targets in loader:
                 if torch.any(targets == forget_id):
                     raise RuntimeError("Forget class observed inside recalibration batch")

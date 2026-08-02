@@ -1,0 +1,75 @@
+schema_version: 1
+experiment_name: cse_phase1_gpu_pilot_airplane_seed0
+stage: pilot
+dataset:
+  name: CIFAR10
+  root: ./data
+  expected_archive_sha256: 6d958be074577803d12ecdefd02955f39262c83c16fe9348329d7fe0b5c001ce
+  download: true
+  image_size: 224
+  validation_per_class: 500
+  max_train_per_class: null
+  max_test_per_class: null
+backbone:
+  name: resnet18
+  weights: IMAGENET1K_V1
+  edit_layer: layer4
+  channel_dim: 1
+  feature_dim: 512
+forget_classes: [airplane]
+related_classes:
+  airplane: [bird, ship]
+seeds: [0]
+tau_cov: [0.05, 0.10, 0.20, 0.40, 0.60, 0.85]
+random_subnet_seeds: [7001]
+conditions:
+  primary: true
+  random_subnet: false
+  noop: false
+  frozen_forget_logit: false
+factorial:
+  conditions: [baseline, cse_only, recalibration_only, cse_plus_recalibration]
+  recalibration_epochs: [3]
+  required_tau_cov: [0.05, 0.10, 0.20, 0.40, 0.60, 0.85]
+baseline_training:
+  legacy_checkpoint: null
+  legacy_checkpoint_label: null
+  batch_size: 128
+  optimizer: SGD
+  learning_rate: 0.01
+  momentum: 0.9
+  weight_decay: 0.0
+  epochs: 15
+  shuffle: true
+  validation_monitor: overall_accuracy
+  minimum_validation_accuracy: 0.65
+  precision: float32
+recalibration:
+  batch_size: 128
+  optimizer: SGD
+  learning_rate: 0.01
+  momentum: 0.9
+  weight_decay: 0.0
+  epochs: 3
+  shuffle: true
+cse:
+  alpha: 0.01
+  k_max: 50
+  beta: 0.3
+  tau0: 0.1
+  lambda0: 0.5
+  eps: 1.0e-6
+  nontarget_fraction: 0.10
+evaluation:
+  batch_size: 128
+  calibration_bins: 15
+  artifact_capture:
+    embedding_split: test
+    embedding_samples_per_class: 100
+  mia_tau: [0.10, 0.20, 0.85]
+  feature_probe: false
+  probe_train_per_class: 1000
+  probe_epochs: 25
+  probe_learning_rate: 0.05
+  binary_probe: false
+  no_op_tolerance: 1.0e-8

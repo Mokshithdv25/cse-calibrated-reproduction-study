@@ -27,7 +27,7 @@ Study = "https://github.com/Mokshithdv25/cse-calibrated-reproduction-study"
 Upstream = "https://github.com/VishalPramanik/CSE"
 
 [tool.setuptools.packages.find]
-include = ["cse*"]
+include = ["cse*", "experiments*", "publication_experiments*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

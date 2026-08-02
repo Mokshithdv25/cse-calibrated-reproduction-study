@@ -56,6 +56,7 @@ def pipeline_sha256(repo: Path) -> str:
     files = sorted(
         [
             *repo.glob("cse/**/*.py"),
+            *repo.glob("experiments/**/*.py"),
             *repo.glob("publication_experiments/scripts/*.py"),
         ]
     )
