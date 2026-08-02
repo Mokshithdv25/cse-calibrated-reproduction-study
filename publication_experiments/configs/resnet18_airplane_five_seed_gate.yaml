@@ -1,6 +1,12 @@
 schema_version: 1
 experiment_name: cse_resnet18_airplane_five_seed_gate
 stage: stage1
+runtime_environment:
+  profile: publication_experiments/configs/requirements-colab-blackwell.txt
+  torch: 2.7.1+cu128
+  torchvision: 0.22.1+cu128
+  required_cuda_architecture: sm_120
+  compatibility_reason: PyTorch 2.5.1 CUDA wheels do not support Colab G4 Blackwell.
 dataset:
   name: CIFAR10
   root: ./data
