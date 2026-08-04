@@ -20,7 +20,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from common import (  # noqa: E402
     SCHEMA_VERSION, atomic_write_json, build_grid, load_config,
-    validate_result_document,
+    validate_result_completion_marker, validate_result_document,
 )
 
 
@@ -100,8 +100,8 @@ def assess_integrity(
         document["payload"]["configuration"].get("pipeline_sha256")
         for document in documents
     }
-    if len(pipeline_hashes) > 1 or (documents and None in pipeline_hashes):
-        failures.append("Result documents were produced by inconsistent pipeline code")
+    if len(pipeline_hashes) > 2 or (documents and None in pipeline_hashes):
+        failures.append("Result documents have unexpected or missing pipeline hashes")
     groups: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
     for document in documents:
         payload = document["payload"]
@@ -264,6 +264,7 @@ def summarize(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 PAIR_DEFINITIONS = [
+    ("baseline", "recalibration_only", "recalibration_increment"),
     ("baseline", "cse_only", "cse_increment_without_recalibration"),
     ("recalibration_only", "cse_plus_recalibration",
      "cse_increment_with_recalibration"),
@@ -272,6 +273,8 @@ PAIR_DEFINITIONS = [
     ("random_subnet_only", "cse_only", "cse_vs_random_without_recalibration"),
     ("random_subnet_plus_recalibration", "cse_plus_recalibration",
      "cse_vs_random_with_recalibration"),
+    ("recalibration_only", "random_subnet_plus_recalibration",
+     "random_increment_with_recalibration"),
 ]
 
 
@@ -312,7 +315,42 @@ def paired_differences(frame: pd.DataFrame) -> pd.DataFrame:
                 else:
                     row[f"delta_{metric}"] = None
             rows.append(row)
-    return pd.DataFrame(rows)
+    pairs = pd.DataFrame(rows)
+    if pairs.empty:
+        return pairs
+    without = pairs[pairs["comparison"] == "cse_increment_without_recalibration"]
+    with_recal = pairs[pairs["comparison"] == "cse_increment_with_recalibration"]
+    interaction_rows: list[dict[str, Any]] = []
+    for _, d_minus_c in with_recal.iterrows():
+        candidates = without[
+            (without["backbone"] == d_minus_c["backbone"])
+            & (without["forget_class"] == d_minus_c["forget_class"])
+            & (without["seed"] == d_minus_c["seed"])
+            & (without["tau_cov"] == d_minus_c["tau_cov"])
+        ]
+        if len(candidates) != 1:
+            continue
+        b_minus_a = candidates.iloc[0]
+        row = {
+            "comparison": "factorial_interaction_D_minus_C_minus_B_minus_A",
+            "left_condition": "(cse_only - baseline)",
+            "right_condition": "(cse_plus_recalibration - recalibration_only)",
+            "backbone": d_minus_c["backbone"],
+            "forget_class": d_minus_c["forget_class"],
+            "seed": int(d_minus_c["seed"]),
+            "tau_cov": d_minus_c["tau_cov"],
+        }
+        for metric in METRICS:
+            column = f"delta_{metric}"
+            left_value, right_value = b_minus_a.get(column), d_minus_c.get(column)
+            row[column] = (
+                None if pd.isna(left_value) or pd.isna(right_value)
+                else float(right_value) - float(left_value)
+            )
+        interaction_rows.append(row)
+    if interaction_rows:
+        pairs = pd.concat([pairs, pd.DataFrame(interaction_rows)], ignore_index=True)
+    return pairs
 
 
 def paired_summary(pairs: pd.DataFrame) -> list[dict[str, Any]]:
@@ -339,6 +377,14 @@ def paired_summary(pairs: pd.DataFrame) -> list[dict[str, Any]]:
             )
             row[f"{column}_ci95_low"] = low
             row[f"{column}_ci95_high"] = high
+            if len(values) > 1 and float(values.std(ddof=1)) > 0:
+                dz = float(values.mean() / values.std(ddof=1))
+                correction = 1.0 - 3.0 / (4.0 * (len(values) - 1) - 1.0)
+                row[f"{column}_cohens_dz"] = dz
+                row[f"{column}_hedges_gz"] = dz * correction
+            else:
+                row[f"{column}_cohens_dz"] = None
+                row[f"{column}_hedges_gz"] = None
         output.append(row)
     return output
 
@@ -482,12 +528,39 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--input", required=True, type=Path)
+    ap.add_argument("--corrective-input", required=True, type=Path)
+    ap.add_argument("--validation-report", required=True, type=Path)
     ap.add_argument("--output", required=True, type=Path)
     args = ap.parse_args()
     config = load_config(args.config.resolve())
     expected = build_grid(config)
     expected_ids = {spec.run_id for spec in expected}
-    documents, failures = load_documents(args.input)
+    validation_report = json.loads(
+        args.validation_report.read_text(encoding="utf-8")
+    )
+    if (
+        validation_report.get("complete") is not True
+        or validation_report.get("condition_set") != "all"
+        or validation_report.get("expected_run_count") != len(expected_ids)
+        or validation_report.get("failure_count") != 0
+    ):
+        raise RuntimeError("Combined fail-closed validation is not complete")
+    documents: list[dict[str, Any]] = []
+    failures: list[str] = []
+    for spec in expected:
+        corrective = spec.recalibration_mode != "none"
+        path = (args.corrective_input if corrective else args.input) / f"{spec.run_id}.json"
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            validate_result_document(
+                payload, spec.run_id,
+                require_recalibration_evidence=corrective,
+            )
+            if corrective:
+                validate_result_completion_marker(path, payload)
+            documents.append({"payload": payload, "path": path})
+        except Exception as exc:
+            failures.append(f"{path}: {type(exc).__name__}: {exc}")
     actual_ids = [doc["payload"]["run"]["run_id"] for doc in documents]
     counts = Counter(actual_ids)
     duplicates = sorted(run_id for run_id, count in counts.items() if count > 1)
@@ -510,7 +583,9 @@ def main() -> None:
     summary = summarize(frame) if not frame.empty else pd.DataFrame()
     pairs = paired_differences(frame) if not frame.empty else pd.DataFrame()
     pair_summaries = paired_summary(pairs)
-    args.output.mkdir(parents=True, exist_ok=True)
+    if args.output.exists():
+        raise FileExistsError(f"Refusing to overwrite aggregation output: {args.output}")
+    args.output.mkdir(parents=True)
     frame.to_csv(args.output / "results.csv", index=False)
     summary.to_csv(args.output / "summary.csv", index=False)
     pairs.to_csv(args.output / "paired_differences.csv", index=False)

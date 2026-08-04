@@ -43,6 +43,10 @@ The test suite is:
 PYTHONPATH=. python -m pytest -q -p no:cacheprovider
 ```
 
+Pytest discovers both `tests/` and `publication_experiments/tests/`. A real
+tiny recalibration bundle must pass the same on-disk evidence validator used by
+the publication gate; source-code assertions alone are not sufficient.
+
 ## Data provenance
 
 The configs pin the SHA-256 of `cifar-10-python.tar.gz`. The data itself is not
@@ -56,9 +60,21 @@ Generated data, checkpoints, and run outputs are Git-ignored. Preserve them on
 durable storage for real experiments. Do not manually rename files inside a
 run bundle: completion checks require the schema in `RESULT_SCHEMA.md`.
 
+Publication recalibration results additionally record collective encoder
+parameter hashes, complete encoder state hashes, aggregate and per-module
+BatchNorm hashes, classifier-head changes, optimizer membership, module modes,
+retain-loader labels, hook counts, checkpoint hashes, and the instrumentation
+commit. The JSON result is atomically renamed into place and a hash-bound
+`.json.complete` marker is written last. A result without both files is
+incomplete.
+
 `--resume` skips complete bundles. It does not mutate a partial or failed
 bundle. A rerun after failure must use a new output root, retaining the failed
 bundle as provenance.
+
+The repository-owned fail-closed validator is
+`publication_experiments/scripts/validate_results.py`. Aggregation requires a
+complete combined validator report and refuses to run without it.
 
 ## Scientific boundary
 

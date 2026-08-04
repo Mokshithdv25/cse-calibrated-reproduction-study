@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-08-02",
+  "classifications": [
+    "publication-ready",
+    "valid but diagnostic only",
+    "preserved but superseded",
+    "incomplete",
+    "excluded from scientific inference"
+  ],
+  "families": [
+    {"name": "Original README protocol Mac MPS run", "classification": "preserved but superseded", "use": "protocol provenance only"},
+    {"name": "Early unshuffled-head failure evidence", "classification": "excluded from scientific inference", "use": "negative diagnostic and audit trail only"},
+    {"name": "Corrected README run", "classification": "publication-ready", "use": "author-visible README-protocol reproduction evidence"},
+    {"name": "CUDA default-CSE confirmation", "classification": "valid but diagnostic only", "use": "device confirmation, not factorial causal evidence"},
+    {"name": "Mac tau sweep without recalibration", "classification": "valid but diagnostic only", "use": "sensitivity diagnostic"},
+    {"name": "Mac and CUDA calibrated diagnostics", "classification": "valid but diagnostic only", "use": "calibrated combined-protocol diagnostic"},
+    {"name": "Fashion-MNIST diagnostics", "classification": "valid but diagnostic only", "use": "cross-dataset diagnostic, not Table 1 reproduction"},
+    {"name": "SVHN diagnostics", "classification": "valid but diagnostic only", "use": "cross-dataset diagnostic, not Table 1 reproduction"},
+    {"name": "CPU smoke tests", "classification": "excluded from scientific inference", "use": "execution validation only"},
+    {"name": "Fourteen-condition seed-0 factorial pilot", "classification": "publication-ready", "use": "validated pilot evidence; no multi-seed generalization"},
+    {"name": "Original 110-condition five-seed gate", "classification": "incomplete", "use": "55 non-recalibrated cells usable; 55 recalibrated cells require recorded proof"},
+    {"name": "Feature-probe artifacts", "classification": "incomplete", "use": "preserved within gate; scientific inference waits for combined validation"},
+    {"name": "Matched-random controls", "classification": "incomplete", "use": "non-recalibrated controls usable; recalibrated controls require recorded proof"},
+    {"name": "Manuscript, claims map, publication guide, and arXiv package", "classification": "publication-ready", "use": "current pre-gate publication package; update only after validated gate review"}
+  ]
+}

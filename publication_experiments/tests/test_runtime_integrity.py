@@ -3,14 +3,18 @@ from __future__ import annotations
 from dataclasses import replace
 
 import torch
+import pytest
 from torch import nn
 from torch.utils.data import Dataset, TensorDataset
 
 from common import RunSpec
+from common import atomic_write_result_document, validate_result_document
 from runtime import (
-    DataContext, applied_edit, feature_probe, hook_count, loader_is_shuffled,
-    make_loader, matched_random_mask, recalibrate_head, state_dict_hash,
+    DataContext, applied_edit, assert_optimizer_is_head_only, feature_probe,
+    hook_count, loader_is_shuffled, make_loader, matched_random_mask,
+    recalibrate_head, state_dict_hash,
 )
+from validate_results import validate_recalibration_bundle
 
 
 class LabelDataset(Dataset):
@@ -30,6 +34,16 @@ class TinyClassifier(nn.Module):
     def __init__(self):
         super().__init__()
         self.block = nn.Identity()
+        self.fc = nn.Linear(4, 10)
+
+    def forward(self, x):
+        return self.fc(self.block(x))
+
+
+class TinyBatchNormClassifier(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.block = nn.Sequential(nn.Linear(4, 4), nn.BatchNorm1d(4), nn.ReLU())
         self.fc = nn.Linear(4, 10)
 
     def forward(self, x):
@@ -122,6 +136,113 @@ def test_frozen_forget_logit_row_does_not_change_and_sees_no_forget_data():
     assert torch.equal(model.fc.weight[0], before_weight)
     assert torch.equal(model.fc.bias[0], before_bias)
     assert len(info["frozen_parameters"]) == 2
+
+
+def test_recalibration_preserves_encoder_and_all_batch_norm_buffers():
+    model = TinyBatchNormClassifier()
+    encoder_before = {
+        name: value.detach().clone() for name, value in model.state_dict().items()
+        if not name.startswith("fc.")
+    }
+    bn_before = {
+        name: value.detach().clone() for name, value in model.state_dict().items()
+        if any(name.endswith(suffix) for suffix in (
+            "running_mean", "running_var", "num_batches_tracked"
+        ))
+    }
+    info = recalibrate_head(
+        model, context(), config(), spec("retain_only"), torch.device("cpu")
+    )
+    assert info["encoder_parameters_immutable_verified"] is True
+    assert info["encoder_state_immutable_verified"] is True
+    assert info["batch_norm_statistics_immutable_verified"] is True
+    assert info["optimizer_head_only_verified"] is True
+    assert info["zero_forget_loader_verified"] is True
+    assert info["hook_leakage_absent_verified"] is True
+    assert info["changed_state_names"]
+    assert set(info["changed_state_names"]).issubset({"fc.weight", "fc.bias"})
+    for name, before in encoder_before.items():
+        assert torch.equal(model.state_dict()[name], before), name
+    for name, before in bn_before.items():
+        assert torch.equal(model.state_dict()[name], before), name
+    assert model.block[1].training is False
+
+
+def test_recalibration_rejects_forget_example_in_retain_loader():
+    data = context()
+    data.retain_train = [0, *data.retain_train]
+    with pytest.raises(RuntimeError, match="Forget-class samples entered recalibration"):
+        recalibrate_head(
+            TinyClassifier(), data, config(), spec("retain_only"),
+            torch.device("cpu"),
+        )
+
+
+def test_optimizer_rejects_any_encoder_parameter():
+    model = TinyBatchNormClassifier()
+    optimizer = torch.optim.SGD(
+        [*model.fc.parameters(), model.block[0].weight], lr=0.01
+    )
+    with pytest.raises(RuntimeError, match="not exactly the classifier head"):
+        assert_optimizer_is_head_only(optimizer, model.fc)
+
+
+def real_recalibration_payload() -> dict:
+    model = TinyBatchNormClassifier()
+    info = recalibrate_head(
+        model, context(), config(), spec("retain_only"), torch.device("cpu")
+    )
+    info.update({
+        "instrumentation_git_commit": "test-commit",
+        "checkpoint_file_sha256_before_load": "checkpoint-hash",
+        "checkpoint_file_sha256_after_restoration": "checkpoint-hash",
+        "hook_count_after_condition": 0,
+    })
+    return {
+        "schema_version": 1, "status": "completed",
+        "run": {
+            "run_id": "tiny-recalibration", "recalibration_mode": "retain_only",
+            "forget_class": "airplane",
+        },
+        "configuration": {}, "provenance": {}, "data_integrity": {},
+        "baseline": {}, "edit": {}, "recalibration": info,
+        "metrics": {
+            "acc_f": 0.0, "acc_ft": 0.0, "acc_r": 0.0, "acc_rt": 0.0,
+            "h_mean": 0.0, "overall_test_accuracy": 0.0,
+            "per_class_test_accuracy": {}, "confusion_matrix": [],
+            "forget_precision": 0.0, "forget_recall": 0.0,
+            "forget_predicted_probability": {},
+            "forget_logit_distribution": {}, "retain_macro_accuracy": 0.0,
+            "mia": None,
+        },
+        "feature_probe": None, "runtime": {},
+    }
+
+
+def test_real_recalibration_bundle_passes_production_artifact_validator(tmp_path):
+    payload = real_recalibration_payload()
+    path = tmp_path / "tiny-recalibration.json"
+    atomic_write_result_document(path, payload)
+    report = validate_recalibration_bundle(path, "tiny-recalibration")
+    assert report["complete"] is True
+    assert report["status"] == "complete"
+
+
+def test_schema_rejects_missing_recalibration_encoder_hash():
+    payload = real_recalibration_payload()
+    del payload["recalibration"]["encoder_parameters_before_sha256"]
+    with pytest.raises(ValueError, match="missing fields"):
+        validate_result_document(payload, "tiny-recalibration")
+
+
+def test_schema_rejects_mutated_batch_norm_buffer_hash():
+    payload = real_recalibration_payload()
+    module = next(iter(payload["recalibration"]["batch_norm_module_hashes_after"]))
+    payload["recalibration"]["batch_norm_module_hashes_after"][module][
+        "running_mean"
+    ] = "mutated"
+    with pytest.raises(ValueError, match="Per-module BatchNorm hashes differ"):
+        validate_result_document(payload, "tiny-recalibration")
 
 
 def test_state_hash_restoration_is_stable():

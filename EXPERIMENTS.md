@@ -101,7 +101,11 @@ python -m experiments.validate \
 - Recalibration loaders contain retain examples only and assert zero forget
   examples in every batch.
 - All encoder parameters and buffers are byte-compared before and after
-  recalibration. BatchNorm remains in evaluation mode.
+  recalibration. BatchNorm remains in evaluation mode. Publication runs
+  serialize collective encoder hashes, the complete encoder state, per-module
+  `running_mean`, `running_var`, and `num_batches_tracked` hashes, optimizer
+  parameter IDs, loader label counts, module-mode audits, hook counts, and
+  checkpoint hashes; a completion marker is emitted only after validation.
 - Only the classifier head may change; CSE itself is a removable forward hook.
 - Every condition begins from and restores the same state-dict hash.
 - Split hashes, checkpoint hashes, command, device, environment, git state,

@@ -47,7 +47,7 @@ def _valid_result(run_id: str = "test") -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "status": "completed",
-        "run": {"run_id": run_id},
+        "run": {"run_id": run_id, "recalibration_mode": "none"},
         "configuration": {},
         "provenance": {},
         "data_integrity": {},

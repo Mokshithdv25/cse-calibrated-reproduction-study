@@ -217,6 +217,67 @@ def _snapshot_batch_norm_buffers(model: nn.Module) -> dict[str, torch.Tensor]:
     return output
 
 
+def _snapshot_head_parameters(model: nn.Module) -> dict[str, torch.Tensor]:
+    head_names = _head_parameter_names(model)
+    return _snapshot_named_parameters(model, head_names)
+
+
+def _batch_norm_module_hashes(
+    buffers: dict[str, torch.Tensor],
+) -> dict[str, dict[str, str]]:
+    """Hash each required BatchNorm buffer separately, grouped by module."""
+    output: dict[str, dict[str, str]] = {}
+    suffixes = ("running_mean", "running_var", "num_batches_tracked")
+    for name, tensor in sorted(buffers.items()):
+        suffix = next((value for value in suffixes if name.endswith(value)), None)
+        if suffix is None:
+            continue
+        module_name = name[: -(len(suffix) + 1)] if name != suffix else "<root>"
+        output.setdefault(module_name, {})[suffix] = state_dict_hash({name: tensor})
+    return output
+
+
+def _training_mode_audit(model: nn.Module) -> dict[str, Any]:
+    head = classifier_head(model)
+    head_modules = set(head.modules())
+    encoder_training = sorted(
+        name for name, module in model.named_modules()
+        if module not in head_modules and module.training
+    )
+    batch_norm_training = sorted(
+        name for name, module in model.named_modules()
+        if isinstance(module, nn.modules.batchnorm._BatchNorm) and module.training
+    )
+    return {
+        "model_training": bool(model.training),
+        "head_training": bool(head.training),
+        "encoder_training_modules": encoder_training,
+        "batch_norm_training_modules": batch_norm_training,
+        "encoder_eval_verified": not encoder_training,
+        "batch_norm_eval_verified": not batch_norm_training,
+    }
+
+
+def optimizer_parameter_ids(optimizer: torch.optim.Optimizer) -> list[int]:
+    return sorted(
+        id(parameter)
+        for group in optimizer.param_groups
+        for parameter in group["params"]
+    )
+
+
+def assert_optimizer_is_head_only(
+    optimizer: torch.optim.Optimizer, head: nn.Module
+) -> tuple[list[int], list[int]]:
+    optimizer_ids = optimizer_parameter_ids(optimizer)
+    head_ids = sorted(id(parameter) for parameter in head.parameters())
+    if optimizer_ids != head_ids:
+        raise RuntimeError(
+            "Recalibration optimizer parameters are not exactly the classifier head"
+        )
+    return optimizer_ids, head_ids
+
+
 def _changed_tensor_names(
     before: dict[str, torch.Tensor], after: dict[str, torch.Tensor]
 ) -> list[str]:
@@ -683,7 +744,9 @@ def ensure_baseline_checkpoint(
         "forget_class": spec.forget_class,
         "seed": spec.seed,
         "split_hashes": data.split_hashes,
-        "pipeline_sha256": config.get("_pipeline_sha256"),
+        "pipeline_sha256": config.get(
+            "_baseline_recipe_pipeline_sha256", config.get("_pipeline_sha256")
+        ),
     }
     recipe_fingerprint = fingerprint(recipe, 32)
     if path.exists():
@@ -896,7 +959,7 @@ def recalibrate_head(
     if spec.recalibration_mode == "none":
         return {
             "mode": "none", "epochs": 0, "forget_samples_seen": 0,
-            "frozen_parameters": [],
+            "frozen_parameters": [], "evidence_schema_version": 2,
         }
     cfg = config["recalibration"]
     forget_id = CIFAR10_CLASSES.index(spec.forget_class)
@@ -909,6 +972,35 @@ def recalibrate_head(
     head = classifier_head(model)
     for parameter in head.parameters():
         parameter.requires_grad_(True)
+    head_parameter_names = _head_parameter_names(model)
+    encoder_parameter_names = {
+        name for name, _ in model.named_parameters()
+        if name not in head_parameter_names
+    }
+    if any(
+        parameter.requires_grad
+        for name, parameter in model.named_parameters()
+        if name in encoder_parameter_names
+    ):
+        raise RuntimeError("An encoder parameter remains trainable in recalibration")
+    model.eval()
+    head.train()
+    mode_before = _training_mode_audit(model)
+    if not mode_before["encoder_eval_verified"]:
+        raise RuntimeError("Encoder modules entered training mode before recalibration")
+    if not mode_before["batch_norm_eval_verified"]:
+        raise RuntimeError("BatchNorm entered training mode before recalibration")
+    full_state_before = {
+        name: value.detach().cpu().clone()
+        for name, value in model.state_dict().items()
+    }
+    encoder_parameters_before = _snapshot_named_parameters(
+        model, encoder_parameter_names
+    )
+    encoder_state_before = _snapshot_encoder_state(model, head_parameter_names)
+    batch_norm_before = _snapshot_batch_norm_buffers(model)
+    head_before = _snapshot_head_parameters(model)
+    hook_count_before = hook_count(model)
     row_before = head.weight[forget_id].detach().clone()
     bias_before = head.bias[forget_id].detach().clone() if head.bias is not None else None
     handles = []
@@ -929,6 +1021,12 @@ def recalibrate_head(
     if not loader_is_shuffled(loader):
         raise RuntimeError("Recalibration loader is not shuffled")
     optimizer = _optimizer(head.parameters(), cfg)
+    optimizer_ids, expected_head_ids = assert_optimizer_is_head_only(optimizer, head)
+    batches_seen = 0
+    samples_seen = 0
+    observed_label_counts: dict[int, int] = {}
+    hook_counts_during: list[int] = []
+    mode_audits_during: list[dict[str, Any]] = []
     try:
         for _ in range(int(cfg["epochs"])):
             # Freezing parameters is insufficient for a frozen encoder: a
@@ -937,9 +1035,21 @@ def recalibrate_head(
             # linear head (whose train/eval behavior is identical).
             model.eval()
             head.train()
+            audit = _training_mode_audit(model)
+            if not audit["encoder_eval_verified"] or not audit["batch_norm_eval_verified"]:
+                raise RuntimeError("Encoder or BatchNorm entered training mode")
+            mode_audits_during.append(audit)
             for images, targets in loader:
                 if torch.any(targets == forget_id):
                     raise RuntimeError("Forget class observed inside recalibration batch")
+                batches_seen += 1
+                samples_seen += int(targets.numel())
+                for label, count in zip(*torch.unique(targets, return_counts=True)):
+                    label_id = int(label.item())
+                    observed_label_counts[label_id] = (
+                        observed_label_counts.get(label_id, 0) + int(count.item())
+                    )
+                hook_counts_during.append(hook_count(model))
                 optimizer.zero_grad(set_to_none=True)
                 loss = F.cross_entropy(model(images.to(device)), targets.to(device))
                 loss.backward()
@@ -948,6 +1058,15 @@ def recalibrate_head(
         for handle in handles:
             handle.remove()
     model.eval()
+    mode_after = _training_mode_audit(model)
+    if not mode_after["encoder_eval_verified"] or not mode_after["batch_norm_eval_verified"]:
+        raise RuntimeError("Encoder or BatchNorm failed final evaluation-mode audit")
+    if any(
+        parameter.requires_grad
+        for name, parameter in model.named_parameters()
+        if name in encoder_parameter_names
+    ):
+        raise RuntimeError("An encoder parameter became trainable during recalibration")
     if spec.recalibration_mode == "frozen_forget_logit":
         if not torch.equal(head.weight[forget_id].detach(), row_before):
             raise RuntimeError("Frozen forget-logit weight row changed")
@@ -955,16 +1074,112 @@ def recalibrate_head(
             head.bias[forget_id].detach(), bias_before
         ):
             raise RuntimeError("Frozen forget-logit bias changed")
+    full_state_after = {
+        name: value.detach().cpu().clone()
+        for name, value in model.state_dict().items()
+    }
+    encoder_parameters_after = _snapshot_named_parameters(
+        model, encoder_parameter_names
+    )
+    encoder_state_after = _snapshot_encoder_state(model, head_parameter_names)
+    batch_norm_after = _snapshot_batch_norm_buffers(model)
+    head_after = _snapshot_head_parameters(model)
+    encoder_parameter_changes = _changed_tensor_names(
+        encoder_parameters_before, encoder_parameters_after
+    )
+    encoder_state_changes = _changed_tensor_names(
+        encoder_state_before, encoder_state_after
+    )
+    batch_norm_changes = _changed_tensor_names(batch_norm_before, batch_norm_after)
+    head_changes = _changed_tensor_names(head_before, head_after)
+    changed_state_names = _changed_tensor_names(full_state_before, full_state_after)
+    non_head_changes = sorted(set(changed_state_names) - head_parameter_names)
+    unchanged_encoder_state_names = sorted(
+        set(encoder_state_before) - set(encoder_state_changes)
+    )
+    if encoder_parameter_changes:
+        raise RuntimeError(
+            f"Encoder parameters changed during recalibration: {encoder_parameter_changes}"
+        )
+    if encoder_state_changes:
+        raise RuntimeError(
+            f"Encoder state changed during recalibration: {encoder_state_changes}"
+        )
+    if batch_norm_changes:
+        raise RuntimeError(
+            f"BatchNorm buffers changed during recalibration: {batch_norm_changes}"
+        )
+    if non_head_changes:
+        raise RuntimeError(
+            f"Non-head state changed during recalibration: {non_head_changes}"
+        )
+    if not head_changes:
+        raise RuntimeError("Recalibration did not change classifier-head parameters")
+    if not samples_seen or not batches_seen:
+        raise RuntimeError("Recalibration loader produced no samples")
+    if observed_label_counts.get(forget_id, 0) != 0:
+        raise RuntimeError("Forget label was observed during recalibration")
+    hook_count_after = hook_count(model)
+    if hook_count_after != hook_count_before:
+        raise RuntimeError("Recalibration leaked a hook")
     return {
+        "evidence_schema_version": 2,
         "mode": spec.recalibration_mode,
         "epochs": int(cfg["epochs"]),
         "optimizer": cfg["optimizer"],
         "learning_rate": float(cfg["learning_rate"]),
         "batch_size": int(cfg["batch_size"]),
         "forget_samples_seen": 0,
+        "loader_batches_seen": batches_seen,
+        "loader_samples_seen": samples_seen,
+        "loader_observed_label_counts": {
+            str(key): value for key, value in sorted(observed_label_counts.items())
+        },
+        "zero_forget_loader_verified": True,
         "retain_sample_count": len(data.retain_train),
         "retain_indices_sha256": data.split_hashes["retain_train"],
         "frozen_parameters": frozen_parameters,
+        "encoder_parameter_names": sorted(encoder_parameter_names),
+        "encoder_parameters_before_sha256": state_dict_hash(
+            encoder_parameters_before
+        ),
+        "encoder_parameters_after_sha256": state_dict_hash(
+            encoder_parameters_after
+        ),
+        "encoder_parameters_immutable_verified": True,
+        "encoder_state_names": sorted(encoder_state_before),
+        "encoder_state_before_sha256": state_dict_hash(encoder_state_before),
+        "encoder_state_after_sha256": state_dict_hash(encoder_state_after),
+        "encoder_state_immutable_verified": True,
+        "unchanged_encoder_state_names": unchanged_encoder_state_names,
+        "batch_norm_buffers_before_sha256": state_dict_hash(batch_norm_before),
+        "batch_norm_buffers_after_sha256": state_dict_hash(batch_norm_after),
+        "batch_norm_module_hashes_before": _batch_norm_module_hashes(
+            batch_norm_before
+        ),
+        "batch_norm_module_hashes_after": _batch_norm_module_hashes(
+            batch_norm_after
+        ),
+        "batch_norm_statistics_immutable_verified": True,
+        "head_parameters_before_sha256": state_dict_hash(head_before),
+        "head_parameters_after_sha256": state_dict_hash(head_after),
+        "head_parameters_changed_verified": True,
+        "changed_head_parameter_names": head_changes,
+        "changed_state_names": changed_state_names,
+        "head_parameter_names": sorted(head_parameter_names),
+        "only_classifier_head_parameters_changed": True,
+        "optimizer_parameter_ids": optimizer_ids,
+        "expected_head_parameter_ids": expected_head_ids,
+        "optimizer_head_only_verified": True,
+        "mode_audit_before": mode_before,
+        "mode_audits_during": mode_audits_during,
+        "mode_audit_after": mode_after,
+        "encoder_eval_mode_verified": True,
+        "batch_norm_eval_mode_verified": True,
+        "hook_count_before": hook_count_before,
+        "hook_counts_during": hook_counts_during,
+        "hook_count_after_recalibration": hook_count_after,
+        "hook_leakage_absent_verified": True,
         "reason": (
             "Diagnostic control: prevents direct gradient updates to the "
             "forget-class output row while other classifier rows recalibrate."

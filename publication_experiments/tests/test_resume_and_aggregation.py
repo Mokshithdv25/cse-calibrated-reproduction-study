@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
 from aggregate_results import collapse_random_repeats
-from common import SCHEMA_VERSION
+from common import SCHEMA_VERSION, atomic_write_result_document
 from run_publication_suite import completed_result
 
 
@@ -15,7 +12,7 @@ def valid_result(run_id: str, config_sha: str) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "status": "completed",
-        "run": {"run_id": run_id},
+        "run": {"run_id": run_id, "recalibration_mode": "none"},
         "configuration": {"config_sha256": config_sha},
         "provenance": {},
         "data_integrity": {},
@@ -37,7 +34,7 @@ def valid_result(run_id: str, config_sha: str) -> dict:
 
 def test_resume_recognizes_one_valid_completed_result(tmp_path):
     path = tmp_path / "run.json"
-    path.write_text(json.dumps(valid_result("run", "config")))
+    atomic_write_result_document(path, valid_result("run", "config"))
     assert completed_result(path, "run", "config") is True
 
 

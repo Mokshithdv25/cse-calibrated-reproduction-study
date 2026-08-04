@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import t
 
 
 def format_metric(values: pd.Series) -> str:
@@ -17,7 +18,9 @@ def format_metric(values: pd.Series) -> str:
     mean = float(values.mean())
     if len(values) == 1:
         return f"{mean:.3f}"
-    return f"{mean:.3f} $\\pm$ {float(values.std(ddof=1)):.3f}"
+    std = float(values.std(ddof=1))
+    half = float(t.ppf(0.975, df=len(values) - 1)) * std / np.sqrt(len(values))
+    return f"{mean:.3f} $\\pm$ {std:.3f} [{mean-half:.3f}, {mean+half:.3f}]"
 
 
 def main() -> None:
@@ -28,14 +31,16 @@ def main() -> None:
     frame = pd.read_csv(args.input)
     if frame.empty:
         raise SystemExit("No aggregated runs; refusing to create evidence-free tables")
-    args.output.mkdir(parents=True, exist_ok=True)
+    if args.output.exists():
+        raise FileExistsError(f"Refusing to overwrite table output: {args.output}")
+    args.output.mkdir(parents=True)
     tau_values = pd.to_numeric(
         frame.loc[frame["edit_kind"] == "cse", "tau_cov"], errors="coerce"
     ).dropna().unique()
     if not len(tau_values):
         raise SystemExit("No CSE tau values are available")
     principal_tau = (
-        0.10 if np.any(np.isclose(tau_values, 0.10)) else float(np.min(tau_values))
+        0.85 if np.any(np.isclose(tau_values, 0.85)) else float(np.max(tau_values))
     )
     conditions = [
         "baseline", "recalibration_only", "cse_only",
@@ -59,7 +64,7 @@ def main() -> None:
     table = r"""\begin{table}[t]
 \centering
 \caption{Matched four-condition comparison at $\tau_{\mathrm{cov}}=""" + f"{principal_tau:.2f}" + r"""$.
-Values are mean $\pm$ standard deviation across independent class--seed units.}
+Values are mean $\pm$ standard deviation [95\% CI] across independent class--seed units.}
 \label{tab:factorial}
 \begin{tabular}{lccccc}
 \toprule

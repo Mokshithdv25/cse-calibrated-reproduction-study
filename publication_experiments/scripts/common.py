@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 SCHEMA_VERSION = 1
+RECALIBRATION_EVIDENCE_SCHEMA_VERSION = 2
 CIFAR10_CLASSES = [
     "airplane", "automobile", "bird", "cat", "deer",
     "dog", "frog", "horse", "ship", "truck",
@@ -274,12 +275,144 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, path)
+        try:
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            # Directory fsync is not supported by every mounted filesystem.
+            pass
     finally:
         if os.path.exists(temp_name):
             os.unlink(temp_name)
 
 
-def validate_result_document(payload: dict[str, Any], expected_run_id: str | None = None) -> None:
+def validate_recalibration_evidence(payload: dict[str, Any]) -> None:
+    run = payload.get("run", {})
+    if run.get("recalibration_mode") == "none":
+        return
+    recalibration = payload.get("recalibration", {})
+    required = {
+        "evidence_schema_version", "instrumentation_git_commit",
+        "encoder_parameter_names", "encoder_parameters_before_sha256",
+        "encoder_parameters_after_sha256", "encoder_parameters_immutable_verified",
+        "encoder_state_names", "encoder_state_before_sha256", "encoder_state_after_sha256",
+        "encoder_state_immutable_verified", "unchanged_encoder_state_names",
+        "batch_norm_buffers_before_sha256", "batch_norm_buffers_after_sha256",
+        "batch_norm_module_hashes_before", "batch_norm_module_hashes_after",
+        "batch_norm_statistics_immutable_verified",
+        "head_parameters_before_sha256", "head_parameters_after_sha256",
+        "head_parameters_changed_verified", "changed_head_parameter_names",
+        "changed_state_names", "head_parameter_names",
+        "only_classifier_head_parameters_changed", "optimizer_parameter_ids",
+        "expected_head_parameter_ids", "optimizer_head_only_verified",
+        "mode_audit_before", "mode_audits_during", "mode_audit_after",
+        "encoder_eval_mode_verified", "batch_norm_eval_mode_verified",
+        "zero_forget_loader_verified", "loader_batches_seen",
+        "loader_samples_seen", "loader_observed_label_counts",
+        "hook_count_before", "hook_counts_during",
+        "hook_count_after_recalibration", "hook_count_after_condition",
+        "hook_leakage_absent_verified", "checkpoint_file_sha256_before_load",
+        "checkpoint_file_sha256_after_restoration",
+    }
+    missing = sorted(required - recalibration.keys())
+    if missing:
+        raise ValueError(f"Recalibration evidence missing fields: {missing}")
+    if recalibration["evidence_schema_version"] != RECALIBRATION_EVIDENCE_SCHEMA_VERSION:
+        raise ValueError("Recalibration evidence schema version mismatch")
+    if not recalibration["instrumentation_git_commit"]:
+        raise ValueError("Recalibration instrumentation commit is missing")
+    equal_hash_pairs = (
+        ("encoder_parameters_before_sha256", "encoder_parameters_after_sha256"),
+        ("encoder_state_before_sha256", "encoder_state_after_sha256"),
+        ("batch_norm_buffers_before_sha256", "batch_norm_buffers_after_sha256"),
+        ("checkpoint_file_sha256_before_load", "checkpoint_file_sha256_after_restoration"),
+    )
+    for before, after in equal_hash_pairs:
+        if not recalibration[before] or recalibration[before] != recalibration[after]:
+            raise ValueError(f"Recalibration evidence hashes differ: {before}/{after}")
+    before_modules = recalibration["batch_norm_module_hashes_before"]
+    after_modules = recalibration["batch_norm_module_hashes_after"]
+    if before_modules != after_modules:
+        raise ValueError("Per-module BatchNorm hashes differ")
+    if not before_modules:
+        raise ValueError("Per-module BatchNorm evidence is empty")
+    required_bn_buffers = {"running_mean", "running_var", "num_batches_tracked"}
+    for module, hashes in before_modules.items():
+        if set(hashes) != required_bn_buffers or not all(hashes.values()):
+            raise ValueError(f"Incomplete BatchNorm evidence for module {module}")
+    true_fields = (
+        "encoder_parameters_immutable_verified", "encoder_state_immutable_verified",
+        "batch_norm_statistics_immutable_verified", "head_parameters_changed_verified",
+        "only_classifier_head_parameters_changed", "optimizer_head_only_verified",
+        "encoder_eval_mode_verified", "batch_norm_eval_mode_verified",
+        "zero_forget_loader_verified", "hook_leakage_absent_verified",
+    )
+    for key in true_fields:
+        if recalibration.get(key) is not True:
+            raise ValueError(f"Recalibration evidence flag is not true: {key}")
+    if recalibration["head_parameters_before_sha256"] == recalibration["head_parameters_after_sha256"]:
+        raise ValueError("Classifier-head hash did not change during recalibration")
+    changed = set(recalibration["changed_state_names"])
+    head = set(recalibration["head_parameter_names"])
+    changed_head = set(recalibration["changed_head_parameter_names"])
+    if not changed or not changed.issubset(head) or changed != changed_head:
+        raise ValueError("Changed state is not exactly the changed classifier head")
+    encoder_names = set(recalibration["encoder_parameter_names"])
+    encoder_state_names = set(recalibration["encoder_state_names"])
+    unchanged_encoder = set(recalibration["unchanged_encoder_state_names"])
+    if (
+        not encoder_names or not encoder_state_names
+        or unchanged_encoder != encoder_state_names
+        or not encoder_names.issubset(unchanged_encoder)
+    ):
+        raise ValueError("Unchanged encoder-state names are incomplete")
+    if sorted(recalibration["optimizer_parameter_ids"]) != sorted(
+        recalibration["expected_head_parameter_ids"]
+    ):
+        raise ValueError("Optimizer parameter IDs do not match classifier head")
+    if recalibration.get("forget_samples_seen") != 0:
+        raise ValueError("Forget samples entered recalibration")
+    observed = recalibration["loader_observed_label_counts"]
+    if str(CIFAR10_CLASSES.index(run["forget_class"])) in observed:
+        raise ValueError("Forget label appears in recalibration loader counts")
+    if recalibration["loader_batches_seen"] <= 0 or recalibration["loader_samples_seen"] <= 0:
+        raise ValueError("Recalibration loader proof is empty")
+    for audit_name in ("mode_audit_before", "mode_audit_after"):
+        audit = recalibration[audit_name]
+        if (
+            audit.get("encoder_eval_verified") is not True
+            or audit.get("batch_norm_eval_verified") is not True
+            or audit.get("encoder_training_modules")
+            or audit.get("batch_norm_training_modules")
+        ):
+            raise ValueError(f"Failed mode audit: {audit_name}")
+    for audit in recalibration["mode_audits_during"]:
+        if (
+            audit.get("encoder_eval_verified") is not True
+            or audit.get("batch_norm_eval_verified") is not True
+            or audit.get("encoder_training_modules")
+            or audit.get("batch_norm_training_modules")
+        ):
+            raise ValueError("Failed recalibration-time mode audit")
+    if not recalibration["mode_audits_during"]:
+        raise ValueError("No recalibration-time mode audit was recorded")
+    if len(recalibration["hook_counts_during"]) != recalibration["loader_batches_seen"]:
+        raise ValueError("Hook audit count does not match recalibration batches")
+    if recalibration["hook_count_after_recalibration"] != recalibration["hook_count_before"]:
+        raise ValueError("Hook count changed during recalibration")
+    if recalibration["hook_count_after_condition"] != 0:
+        raise ValueError("A forward hook remained after the condition")
+
+
+def validate_result_document(
+    payload: dict[str, Any],
+    expected_run_id: str | None = None,
+    *,
+    require_recalibration_evidence: bool = True,
+) -> None:
     required = {
         "schema_version", "status", "run", "configuration", "provenance",
         "data_integrity", "baseline", "edit", "recalibration", "metrics",
@@ -303,6 +436,42 @@ def validate_result_document(payload: dict[str, Any], expected_run_id: str | Non
     missing_metrics = sorted(metric_keys - payload["metrics"].keys())
     if missing_metrics:
         raise ValueError(f"Result missing metrics: {missing_metrics}")
+    if require_recalibration_evidence:
+        validate_recalibration_evidence(payload)
+
+
+def result_completion_marker(path: Path) -> Path:
+    return path.with_suffix(path.suffix + ".complete")
+
+
+def atomic_write_result_document(path: Path, payload: dict[str, Any]) -> None:
+    """Write a validated result, then publish its completion marker last."""
+    validate_result_document(payload, payload["run"]["run_id"])
+    atomic_write_json(path, payload)
+    marker = {
+        "schema_version": 1,
+        "status": "completed",
+        "run_id": payload["run"]["run_id"],
+        "result_file": path.name,
+        "result_file_sha256": sha256_file(path),
+        "recalibration_evidence_schema_version": payload["recalibration"].get(
+            "evidence_schema_version"
+        ),
+    }
+    atomic_write_json(result_completion_marker(path), marker)
+
+
+def validate_result_completion_marker(path: Path, payload: dict[str, Any]) -> None:
+    marker_path = result_completion_marker(path)
+    if not marker_path.is_file():
+        raise ValueError(f"Result completion marker is missing: {marker_path}")
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    if marker.get("status") != "completed":
+        raise ValueError("Result completion marker is not completed")
+    if marker.get("run_id") != payload["run"]["run_id"]:
+        raise ValueError("Result completion marker run ID mismatch")
+    if marker.get("result_file_sha256") != sha256_file(path):
+        raise ValueError("Result completion marker hash mismatch")
 
 
 def _git(repo: Path, *args: str) -> str | None:
@@ -336,7 +505,9 @@ def collect_provenance(repo: Path, config: dict[str, Any], argv: list[str]) -> d
         "python": sys.version,
         "platform": platform.platform(),
         "packages": packages,
-        "git_commit": _git(repo, "rev-parse", "HEAD"),
+        "git_commit": _git(repo, "rev-parse", "HEAD") or os.environ.get(
+            "PREFLIGHT_INSTRUMENTATION_GIT_COMMIT"
+        ),
         "git_branch": _git(repo, "branch", "--show-current"),
         "git_status": (_git(repo, "status", "--porcelain=v1") or "").splitlines(),
         "git_diff_sha256": sha256_bytes(diff.encode()),

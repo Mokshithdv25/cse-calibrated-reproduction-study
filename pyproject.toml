@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pyflakes>=3.2", "pandas>=2.0"]
 
 [project.urls]
 Study = "https://github.com/Mokshithdv25/cse-calibrated-reproduction-study"
@@ -30,4 +30,4 @@ Upstream = "https://github.com/VishalPramanik/CSE"
 include = ["cse*", "experiments*", "publication_experiments*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "publication_experiments/tests"]

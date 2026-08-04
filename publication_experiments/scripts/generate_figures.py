@@ -117,7 +117,6 @@ def random_control(frame: pd.DataFrame, output: Path) -> None:
         "cse_only", "random_subnet_only",
         "cse_plus_recalibration", "random_subnet_plus_recalibration",
     ])]
-    grouped = data.groupby(["condition", "tau_cov"])["probe_forget_accuracy"]
     fig, axis = plt.subplots(figsize=(7, 4))
     for condition, group in data.groupby("condition"):
         values = group.groupby("tau_cov")["probe_forget_accuracy"]
