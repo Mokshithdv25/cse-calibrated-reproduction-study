@@ -1,0 +1,45 @@
+# ReScience C submission metadata
+title: "[¬Re] When Output Forgetting Is Not Erasure: A Factorial Replicability Study of Contrastive Subnet Erasure"
+authors:
+  - name: "Mokshith Diggenahalli Vasanth Kumar"
+    orcid:
+    email: "mdiggena@asu.edu"
+    affiliations: 1,*
+affiliations:
+  - code: 1
+    name: "Independent Researcher"
+    address: "Durham, North Carolina, USA"
+keywords: "machine unlearning, class unlearning, reproducibility, replicability, representation probing, classifier recalibration, computer vision, Python"
+code:
+  - url: "https://github.com/Mokshithdv25/cse-calibrated-reproduction-study"
+    doi:
+    swh:
+data:
+  - url: "https://www.cs.toronto.edu/~kriz/cifar.html"
+    doi:
+replication:
+  - cite: "Vishal Pramanik, Maisha Maliha, Susmit Jha, Alvaro Velasquez, Olivera Kotevska, and Sumit Kumar Jha. Selective Amnesia using Contrastive Subnet Erasure for Class Level Unlearning in Vision Models. Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2026, pp. 31662-31671."
+    bib: "pramanik2026cse"
+    url: "https://openaccess.thecvf.com/content/CVPR2026/papers/Pramanik_Selective_Amnesia_using_Contrastive_Subnet_Erasure_for_Class_Level_Unlearning_CVPR_2026_paper.pdf"
+    doi:
+abstract: "Contrastive Subnet Erasure (CSE) proposes a training-free channel edit for class-level machine unlearning. We independently audit its public CIFAR-10 workflow and separate channel attenuation from retain-only classifier-head recalibration using paired factorial experiments. Under the documented public default, CSE moves both principal metrics in the undesired direction. In 190 validated five-seed CIFAR-10 cells over airplane, automobile, and bird, retain-only head recalibration accounts for most output suppression. Targeted attenuation adds a small CIFAR-10 increment, while linear probes recover the forgotten class. A preregistered five-class CIFAR-100 transfer study does not reproduce the incremental advantage. The evidence supports a bounded result: CSE-selected channels can improve retain-only readout suppression on CIFAR-10, but the evaluated intervention neither demonstrates representational erasure nor establishes dataset-level external validity on CIFAR-100."
+bibliography: "references.bib"
+type: Replication
+domain: "Machine Learning"
+language: "Python"
+review:
+  - url: "https://github.com/ReScience/submissions/issues/133"
+contributors:
+dates:
+  - received:
+    accepted:
+    published:
+article:
+  - number:
+    doi:
+    url:
+journal:
+  - name: "ReScience C"
+    issn: "2430-3658"
+    volume:
+    issue:
